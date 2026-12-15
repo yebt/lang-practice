@@ -265,6 +265,68 @@ export const graphResponseSchema = z.object({
     ),
 });
 
+/** Each AI action can use its own model. */
+export const aiActionSchema = z.enum([
+    'enrich',
+    'topics',
+    'words',
+    'lesson',
+    'variations',
+    'explain',
+]);
+export const AI_ACTIONS = aiActionSchema.options;
+
+const modelId = z.string().trim().min(1).max(200);
+export const modelOptionSchema = z.object({
+    id: modelId,
+    name: text,
+    /** USD per million tokens; null when OpenRouter does not publish a fixed price. */
+    inputPrice: z.number().nonnegative().nullable(),
+    outputPrice: z.number().nonnegative().nullable(),
+    contextLength: z.number().int().nonnegative().nullable(),
+});
+
+/** PUT /api/settings/models: replaces the whole selection. Every chosen id must be an option. */
+export const modelSettingsSchema = z.object({
+    /** Models the learner added to choose from. */
+    chatOptions: z.array(modelOptionSchema).min(1).max(50),
+    embeddingOptions: z.array(modelOptionSchema).min(1).max(20),
+    defaultModel: modelId,
+    /** Null follows `defaultModel`. */
+    actionModels: z.record(aiActionSchema, modelId.nullable()),
+    embeddingModel: modelId,
+});
+
+/** GET /api/settings, and the response of every write below it. Never carries the key. */
+export const settingsSchema = z.object({
+    apiKey: z.object({
+        /** A key saved in the app wins over the one in the environment. */
+        source: z.enum(['app', 'environment']).nullable(),
+        lastFour: z.string().max(4).nullable(),
+    }),
+    models: modelSettingsSchema,
+});
+
+/** PUT /api/settings/api-key: checked with OpenRouter before it is stored. DELETE removes it. */
+export const saveApiKeyRequestSchema = z.object({
+    apiKey: z
+        .string()
+        .trim()
+        .min(10)
+        .max(500)
+        .regex(/^[\x21-\x7e]+$/),
+});
+
+/** GET /api/settings/models/search?kind=chat&q=haiku */
+export const modelSearchRequestSchema = z.object({
+    kind: z.enum(['chat', 'embedding']),
+    q: z.string().trim().max(100).default(''),
+});
+export const modelSearchResponseSchema = z.object({
+    /** Best matches first. `chat` lists only models able to answer with structured outputs. */
+    models: z.array(modelOptionSchema).max(30),
+});
+
 export const errorCodeSchema = z.enum([
     'validation',
     'not_found',
@@ -313,6 +375,13 @@ export type GenerateResponse = z.infer<typeof generateResponseSchema>;
 export type ExplainRequest = z.infer<typeof explainRequestSchema>;
 export type ExplainResponse = z.infer<typeof explainResponseSchema>;
 export type GraphResponse = z.infer<typeof graphResponseSchema>;
+export type AiAction = z.infer<typeof aiActionSchema>;
+export type ModelOption = z.infer<typeof modelOptionSchema>;
+export type ModelSettings = z.infer<typeof modelSettingsSchema>;
+export type Settings = z.infer<typeof settingsSchema>;
+export type SaveApiKeyRequest = z.infer<typeof saveApiKeyRequestSchema>;
+export type ModelSearchRequest = z.infer<typeof modelSearchRequestSchema>;
+export type ModelSearchResponse = z.infer<typeof modelSearchResponseSchema>;
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
 /** Works in insecure contexts (phone over LAN http), where `crypto.randomUUID` is missing. */
