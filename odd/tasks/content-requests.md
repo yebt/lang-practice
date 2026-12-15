@@ -1,0 +1,32 @@
+# content-requests
+
+**Objective**: ask for a lot of content at once, let the server prepare it in the background, correct it, and bring in content made elsewhere.
+**User request (2026-12-15)**: choose several kinds (words, lessons, variations) and several difficulties in one go; separate viewing a topic from generating; a queue with retry that keeps working without the app; view the syllabus and ask for corrections or more content; import lessons and words from a template that the user gives to another AI, pasting text or loading a file.
+**Branch**: `feature/content-requests`. Delivery `exception-ok`; the user asked for pushes to `main` when work is finished. RDD off.
+
+## Tasks
+- [ ] C1 Import: template, parser, preview and screen; works offline (delegated)
+- [ ] C2 API: persistent queue of content orders, worker, retry and cancel (delegated)
+- [ ] C3 Web: topic view without generation, prepare screen, queue screen, offline outbox (delegated)
+- [ ] C4 API: change proposals for a topic from a free-text request (delegated)
+- [ ] C5 Web: review and apply proposals; edit the syllabus by hand (delegated)
+- [ ] C6 Full E2E, docs, push (parent)
+
+## Decisions
+- **Order**: `{ id, topic (existing id or name), kinds[], difficulties[], amount, instructions }`. The client makes the id, so sending it again after a lost connection never duplicates it.
+- **Tasks**: an order becomes a syllabus task when the topic has none, then one task per kind and difficulty: words, lessons, variations, each from easy to hard, so lessons can use the new words. A level that the syllabus does not have is skipped and says so.
+- **Amount**: one batch of 10, or until the level is covered, with a limit per task so that one order cannot spend without end.
+- **Queue on the server** (SQLite, outside sync): survives restarts and closed phones. Temporary failures retry by themselves a few times; the rest wait for "Reintentar". Finished tasks keep what they stored even if a later one fails.
+- **Offline**: orders wait on the device and are sent when the connection returns.
+- **Corrections are proposals**: the AI never changes existing content by itself. The learner sees each change and accepts or rejects it. Deletions are tombstones, so history stays.
+- **Import** is validated on the device with the same rules as generated exercises, shows a preview, and skips what already exists. Nothing is stored before confirming.
+
+## Acceptance
+1. First contact with a topic: choose words + lessons and easy + medium, send once, close the app; on return the content is there.
+2. A failed task can be retried alone; a server restart loses nothing and duplicates nothing.
+3. An order made offline is sent once when the connection returns.
+4. Opening a topic shows syllabus, lessons (also finished ones, to repeat) and words; generating has its own screen.
+5. "Agrega más palabras de cocina" or "quita este punto" gives a reviewable proposal or a new order.
+6. The app gives a template to copy; its result, pasted or loaded as a file, even inside a code block, is previewed and imported; invalid items are explained and do not block the rest.
+
+## Progress and evidence
