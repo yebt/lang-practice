@@ -10,6 +10,7 @@
 - [ ] C3 Web: topic view without generation, prepare screen, queue screen, offline outbox (delegated)
 - [ ] C4 API: change proposals for a topic from a free-text request (delegated)
 - [ ] C5 Web: review and apply proposals; edit the syllabus by hand (delegated)
+- [ ] C7 Expected waits: the server remembers how long each model really takes per action; the app says so before and during a request, and warns about slow or free models (delegated with C2 and C3; asked by the user on 2026-12-15)
 - [ ] C6 Full E2E, docs, push (parent)
 
 ## Decisions
@@ -28,5 +29,6 @@
 4. Opening a topic shows syllabus, lessons (also finished ones, to repeat) and words; generating has its own screen.
 5. "Agrega más palabras de cocina" or "quita este punto" gives a reviewable proposal or a new order.
 6. The app gives a template to copy; its result, pasted or loaded as a file, even inside a code block, is previewed and imported; invalid items are explained and do not block the rest.
+7. Choosing or using a slow model says how long it usually takes, from measured times; without measurements, a free model says that it may take longer.
 
 ## Progress and evidence
