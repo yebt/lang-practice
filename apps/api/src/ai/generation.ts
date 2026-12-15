@@ -16,9 +16,10 @@ export interface GenerationJob {
 }
 
 export interface GenerationOutcome {
-    /** Rows already stored; null when everything was a duplicate. */
+    /** Rows already stored; null when everything repeated rows already linked to the topic. */
     changes: Changes | null;
-    lessonId: string | null;
+    /** There is new content, or linking known rows was all the targeted concepts needed. */
+    isComplete: boolean;
     duplicates: string[];
 }
 
@@ -46,6 +47,18 @@ export function focusConcepts(
             ofLevel,
         ].find((concepts) => concepts.length > 0) ?? ofTopic
     );
+}
+
+/** Whether the level no longer misses content for any of the targeted concepts. */
+export function areCovered(
+    concepts: Concept[],
+    { topicId, kind }: GenerateRequest,
+    k: Changes,
+): boolean {
+    const missing = new Set(
+        computeCoverage(topicId, kind, k).levels.flatMap((level) => level.missingConceptIds),
+    );
+    return !concepts.some((concept) => missing.has(concept.id));
 }
 
 /** Short names for rows: cheaper than ids for the model, and it cannot invent a valid id. */

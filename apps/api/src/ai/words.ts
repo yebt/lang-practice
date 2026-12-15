@@ -16,6 +16,7 @@ import { OutputRejected } from './completion';
 import { rowFields, type AiContext } from './context';
 import {
     Aliases,
+    areCovered,
     focusConcepts,
     isEnough,
     requireTopic,
@@ -23,6 +24,7 @@ import {
     type GenerationJob,
     type GenerationOutcome,
 } from './generation';
+import { RowLinks } from './links';
 import { WORDS_PROMPT } from './prompts';
 import { embedQuietly, nearestQuietly, SENSE_DUPLICATE_SIMILARITY } from './similarity';
 import { blankToNull, cleanList, textKey, uniqueBy } from './text';
@@ -80,7 +82,7 @@ export async function generateWords(job: GenerationJob): Promise<GenerationOutco
             difficulty: request.difficulty,
             count: request.count + SPARE_ITEMS,
             concepts: concepts.describe(({ label }) => ({ label })),
-            existing: cleanList([...rejected, ...existingWords(before, topic.id)]),
+            ...knownWords(before, topic.id, rejected),
         },
         signal,
         check: ({ words }, isFinal) => {
@@ -100,12 +102,12 @@ export async function generateWords(job: GenerationJob): Promise<GenerationOutco
     requireTopic(k, topic.id);
     const now = ctx.now();
     const changes = emptyChanges();
+    const links = new RowLinks<Sense>(now);
     const duplicates: string[] = [];
     const created: { row: Sense; draft: DraftSense }[] = [];
     let wordCount = 0;
 
     for (const word of drafts) {
-        if (wordCount === request.count) break;
         const existing = k.entries.find((row) => textKey(row.english) === textKey(word.english));
         const entry = existing ?? {
             ...rowFields(newId(), now),
@@ -115,19 +117,24 @@ export async function generateWords(job: GenerationJob): Promise<GenerationOutco
         const siblings = k.senses.filter((sense) => sense.entryId === entry.id);
         const added: typeof created = [];
         for (const draft of word.senses) {
-            const same = [...siblings, ...added.map(({ row }) => row)].filter(
-                (sense) => sense.partOfSpeech === draft.content.partOfSpeech,
-            );
-            if (repeats(draft, same) || isNear(ctx, userId, vectors.get(draft), same)) {
+            const conceptIds = concepts.resolve(draft.concepts, k.concepts);
+            const isSameKind = (sense: Sense) => sense.partOfSpeech === draft.content.partOfSpeech;
+            const stored = siblings.filter(isSameKind);
+            const known =
+                findRepeated(draft, stored) ?? findNear(ctx, userId, vectors.get(draft), stored);
+            if (known) links.add(known, [topic.id], conceptIds);
+            if (known || findRepeated(draft, added.map(({ row }) => row).filter(isSameKind))) {
                 duplicates.push(word.english);
                 continue;
             }
+            // Spare words are only worth checking for known ones to link.
+            if (wordCount === request.count) continue;
             const row: Sense = {
                 ...rowFields(newId(), now),
                 ...draft.content,
                 entryId: entry.id,
                 topicIds: [topic.id],
-                conceptIds: concepts.resolve(draft.concepts, k.concepts),
+                conceptIds,
                 source: 'ai',
             };
             added.push({ row, draft });
@@ -138,24 +145,33 @@ export async function generateWords(job: GenerationJob): Promise<GenerationOutco
         changes.senses.push(...added.map(({ row }) => row));
         created.push(...added);
     }
-    if (created.length === 0) return { changes: null, lessonId: null, duplicates };
-
     changes.edges = relate(created, k, changes, now);
+    changes.senses.unshift(...links.rows);
+    if (changes.senses.length === 0) return { changes: null, isComplete: false, duplicates };
+
     ctx.store.apply(userId, changes);
-    return { changes, lessonId: null, duplicates };
+    const isComplete =
+        created.length > 0 || areCovered(concepts.rows, request, ctx.store.snapshot(userId));
+    return { changes, isComplete, duplicates };
 }
 
-/** Words of the topic first: they are the likeliest to be repeated. */
-function existingWords(k: Changes, topicId: string): string[] {
+/** Words of other topics are listed apart: when they also teach this one, they get linked. */
+function knownWords(
+    k: Changes,
+    topicId: string,
+    rejected: string[],
+): { existing: string[]; knownElsewhere: string[] } {
     const inTopic = new Set(
         k.senses.filter((sense) => sense.topicIds.includes(topicId)).map((sense) => sense.entryId),
     );
-    return [
-        ...k.entries.filter((entry) => inTopic.has(entry.id)),
-        ...k.entries.filter((entry) => !inTopic.has(entry.id)),
-    ]
-        .slice(0, MAX_EXISTING)
-        .map((entry) => entry.english);
+    const list = (isInTopic: boolean) =>
+        k.entries
+            .filter((entry) => inTopic.has(entry.id) === isInTopic)
+            .map((entry) => entry.english);
+    const existing = cleanList([...rejected, ...list(true)]).slice(0, MAX_EXISTING);
+    const excluded = new Set(existing.map(textKey));
+    const knownElsewhere = list(false).filter((word) => !excluded.has(textKey(word)));
+    return { existing, knownElsewhere: knownElsewhere.slice(0, MAX_EXISTING) };
 }
 
 function checkWords(words: RawWord[], difficulty: SenseDraft['difficulty']): DraftWord[] {
@@ -225,22 +241,23 @@ async function embedCandidates(
     return new Map(vectors?.map((vector, index) => [candidates[index]!.sense, vector]));
 }
 
-const repeats = (draft: DraftSense, same: Sense[]): boolean => {
+const findRepeated = (draft: DraftSense, same: Sense[]): Sense | undefined => {
     const keys = new Set(draft.content.translations.map(textKey));
-    return same.some((sense) => sense.translations.some((text) => keys.has(textKey(text))));
+    return same.find((sense) => sense.translations.some((text) => keys.has(textKey(text))));
 };
 
-function isNear(
+function findNear(
     ctx: AiContext,
     userId: string,
     vector: Float32Array | undefined,
     same: Sense[],
-): boolean {
-    if (!vector || same.length === 0) return false;
-    const ids = new Set(same.map((sense) => sense.id));
-    return nearestQuietly(ctx, userId, 'sense', vector, NEAREST_SENSES).some(
-        ({ id, similarity }) => ids.has(id) && similarity >= SENSE_DUPLICATE_SIMILARITY,
+): Sense | undefined {
+    if (!vector || same.length === 0) return undefined;
+    const byId = new Map(same.map((sense) => [sense.id, sense]));
+    const match = nearestQuietly(ctx, userId, 'sense', vector, NEAREST_SENSES).find(
+        ({ id, similarity }) => byId.has(id) && similarity >= SENSE_DUPLICATE_SIMILARITY,
     );
+    return match && byId.get(match.id);
 }
 
 /** Edges from the new senses to senses that exist once `changes` is applied. */

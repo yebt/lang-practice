@@ -7,6 +7,7 @@ import {
     type Difficulty,
     type Exercise,
     type GenerateRequest,
+    type Lesson,
     type Sense,
     type Topic,
 } from '@lp/contracts';
@@ -17,6 +18,7 @@ import { rowFields, type AiContext } from './context';
 import { checkExercise, type ExerciseContent } from './exercise-rules';
 import {
     Aliases,
+    areCovered,
     focusConcepts,
     isEnough,
     requireTopic,
@@ -24,6 +26,7 @@ import {
     type GenerationJob,
     type GenerationOutcome,
 } from './generation';
+import { RowLinks } from './links';
 import { LESSON_PROMPT, VARIATIONS_PROMPT } from './prompts';
 import {
     cosineSimilarity,
@@ -125,12 +128,17 @@ export async function generateExercises(job: GenerationJob): Promise<GenerationO
     // From here to `apply` there must be no await: the plan depends on this snapshot.
     const k = ctx.store.snapshot(userId);
     requireTopic(k, topic.id);
-    const { fresh, duplicates } = dropDuplicates(ctx, userId, drafts, vectors, k);
+    const { fresh, repeated } = dropDuplicates(ctx, userId, drafts, vectors, k);
     const kept = fresh.slice(0, request.count);
-    if (kept.length === 0) return { changes: null, lessonId: null, duplicates };
-
     const now = ctx.now();
     const changes = emptyChanges();
+    const links = new RowLinks<Exercise>(now);
+    for (const { draft, stored } of repeated) {
+        // A plain exercise would not count as a variation, so linking it would achieve nothing.
+        if (!stored || (isVariation && !stored.isVariation)) continue;
+        const conceptIds = concepts.resolve(draft.concepts, k.concepts);
+        links.add(stored, topicsOf(topic, conceptIds, k), conceptIds);
+    }
     for (const draft of kept) {
         const conceptIds = concepts.resolve(draft.concepts, k.concepts);
         const exercise: Exercise = {
@@ -155,24 +163,35 @@ export async function generateExercises(job: GenerationJob): Promise<GenerationO
             relation: 'variation_of',
         });
     }
-    const lessonId = newId();
-    const suffix = isVariation
-        ? `variaciones, ${LEVEL_NAMES[request.difficulty]}`
-        : LEVEL_NAMES[request.difficulty];
-    changes.lessons.push({
-        ...rowFields(lessonId, now),
+    changes.exercises.push(...links.rows);
+    const duplicates = repeated.map(({ draft }) => describeExercise(draft.content));
+    if (changes.exercises.length === 0) return { changes: null, isComplete: false, duplicates };
+
+    ctx.store.apply(userId, changes);
+    const isComplete = kept.length > 0 || areCovered(anchors, request, ctx.store.snapshot(userId));
+    return { changes, isComplete, duplicates };
+}
+
+/** Lesson with the generated exercises, new ones first. */
+export function buildGeneratedLesson(
+    topic: Topic,
+    request: GenerateRequest,
+    exercises: Exercise[],
+    now: number,
+): Lesson {
+    const level = LEVEL_NAMES[request.difficulty];
+    const suffix = request.kind === 'variations' ? `variaciones, ${level}` : level;
+    return {
+        ...rowFields(newId(), now),
         title: `${topic.name.slice(0, 400)} (${suffix})`,
         mode: 'topic',
         topicId: topic.id,
-        items: changes.exercises.map(({ id }) => ({
-            itemType: 'exercise',
-            itemId: id,
-            direction: 'none',
-        })),
+        items: exercises
+            .toSorted((a, b) => b.createdAt - a.createdAt)
+            .slice(0, request.count)
+            .map(({ id }) => ({ itemType: 'exercise', itemId: id, direction: 'none' })),
         completedAt: null,
-    });
-    ctx.store.apply(userId, changes);
-    return { changes, lessonId, duplicates };
+    };
 }
 
 /**
@@ -276,38 +295,47 @@ function dropDuplicates(
     drafts: Draft[],
     vectors: Float32Array[] | null,
     k: Changes,
-): { fresh: Draft[]; duplicates: string[] } {
-    const seen = new Set(k.exercises.flatMap(identities));
-    const typeById = new Map(k.exercises.map((exercise) => [exercise.id, exercise.type]));
+): { fresh: Draft[]; repeated: { draft: Draft; stored: Exercise | null }[] } {
+    const storedByKey = new Map(
+        k.exercises.flatMap((exercise) => identities(exercise).map((key) => [key, exercise])),
+    );
+    const storedById = new Map(k.exercises.map((exercise) => [exercise.id, exercise]));
+    const seen = new Set<string>();
     const accepted: { type: Exercise['type']; vector: Float32Array }[] = [];
     const fresh: Draft[] = [];
-    const duplicates: string[] = [];
+    const repeated: { draft: Draft; stored: Exercise | null }[] = [];
 
     drafts.forEach((draft, index) => {
+        // The same sentence in another type practises something else, so near ones must match.
         const { type } = draft.content;
         const keys = identities(draft.content);
         const vector = vectors?.[index];
-        // The same sentence in another type practises something else, so types must match.
-        const isNear =
-            vector !== undefined &&
-            (accepted.some(
+        const key = keys.find((candidate) => storedByKey.has(candidate));
+        const near =
+            vector &&
+            nearestQuietly(ctx, userId, 'exercise', vector, NEAREST_EXERCISES).find(
+                ({ id, similarity }) =>
+                    storedById.get(id)?.type === type &&
+                    similarity >= EXERCISE_DUPLICATE_SIMILARITY,
+            );
+        const stored = (key && storedByKey.get(key)) || (near && storedById.get(near.id)) || null;
+        const isRepeatedHere =
+            keys.some((candidate) => seen.has(candidate)) ||
+            accepted.some(
                 (other) =>
+                    vector !== undefined &&
                     other.type === type &&
                     cosineSimilarity(other.vector, vector) >= EXERCISE_DUPLICATE_SIMILARITY,
-            ) ||
-                nearestQuietly(ctx, userId, 'exercise', vector, NEAREST_EXERCISES).some(
-                    ({ id, similarity }) =>
-                        typeById.get(id) === type && similarity >= EXERCISE_DUPLICATE_SIMILARITY,
-                ));
-        if (isNear || keys.some((key) => seen.has(key))) {
-            duplicates.push(describeExercise(draft.content));
+            );
+        if (stored || isRepeatedHere) {
+            repeated.push({ draft, stored });
             return;
         }
-        for (const key of keys) seen.add(key);
+        for (const candidate of keys) seen.add(candidate);
         if (vector) accepted.push({ type, vector });
         fresh.push(draft);
     });
-    return { fresh, duplicates };
+    return { fresh, repeated };
 }
 
 /** A variation that combines topics counts for all of them. */

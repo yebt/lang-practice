@@ -47,12 +47,13 @@ export const WORDS_PROMPT = `${BASE}
 Choose new vocabulary for the topic in the data.
 - Return exactly "count" different English words or phrases of level "difficulty" that belong to the topic.
 - Cover the listed "concepts", spreading the words over them. In each sense, "concepts" has the aliases of the concepts it teaches.
-- "existing" lists what the learner already has: do not repeat it.
+- "existing" lists words already in this topic: do not repeat them.
+- "knownElsewhere" lists words the learner has in other topics. If some of them clearly teach one of the "concepts", return them too, after the new ones and without counting them in "count", with the sense that fits. Do not force any.
 - english: dictionary form, without "to" or articles. kind: "word" or "phrase".
 - senses: only the ones that belong to this topic, usually 1, at most 3, each with a different part of speech or meaning.
 - translations: Spanish, dictionary form, the most common first, without notes.
 - definition: short Spanish gloss. exampleEn: natural English sentence using the word. exampleEs: its Spanish translation.
-- synonyms, antonyms, confusables: English words related to this sense, chosen only from "existing" or from your own list. confusables are words a Spanish speaker mixes up with it. Use [] when there are none.
+- synonyms, antonyms, confusables: English words related to this sense, chosen only from "existing", "knownElsewhere" or your own list. confusables are words a Spanish speaker mixes up with it. Use [] when there are none.
 - ${ALIAS_RULE}`;
 
 const EXERCISE_RULES = `Exercise types:

@@ -123,7 +123,13 @@ describe('words', () => {
     test('reuses an existing entry and skips a repeated sense', async () => {
         const seed = baseSeed({
             entries: [entry('e1', 'Call')],
-            senses: [sense('s1', 'e1', { translations: ['llamada'] })],
+            senses: [
+                sense('s1', 'e1', {
+                    translations: ['llamada'],
+                    topicIds: ['t1'],
+                    conceptIds: ['k1'],
+                }),
+            ],
         });
         const t = await run(
             {
@@ -215,7 +221,13 @@ describe('words', () => {
     test('all duplicates: asks once more, then fails with a clear message', async () => {
         const seed = baseSeed({
             entries: [entry('e1', 'mother')],
-            senses: [sense('s1', 'e1', { translations: ['madre'] })],
+            senses: [
+                sense('s1', 'e1', {
+                    translations: ['madre'],
+                    topicIds: ['t1'],
+                    conceptIds: ['k1'],
+                }),
+            ],
         });
         const repeated = () => words(word('mother', wordSense(['madre'])));
         const ok = await run(
@@ -312,7 +324,12 @@ describe('lesson', () => {
         const withExisting = {
             ...seed,
             exercises: [
-                exercise('x1', { prompt: 'Ella es mi madre', answers: ['She is my mother'] }),
+                exercise('x1', {
+                    prompt: 'Ella es mi madre',
+                    answers: ['She is my mother'],
+                    topicIds: ['t1'],
+                    conceptIds: ['k1'],
+                }),
             ],
         };
         const reply = exercises(
@@ -342,7 +359,16 @@ describe('lesson', () => {
         );
         const t = await run(
             {
-                seed: { ...seed, exercises: [exercise('x1', { prompt: 'Es mi madre.' })] },
+                seed: {
+                    ...seed,
+                    exercises: [
+                        exercise('x1', {
+                            prompt: 'Es mi madre.',
+                            topicIds: ['t1'],
+                            conceptIds: ['k1'],
+                        }),
+                    ],
+                },
                 vectors: [{ type: 'exercise', id: 'x1', vector: [1, 0] }],
                 embed: (text) => (text.includes('tío') ? [0, 1] : [1, 0.01]),
                 replies: [reply],
@@ -368,6 +394,156 @@ describe('lesson', () => {
         const original = t.store.snapshot.bind(t.store);
         const { body: result } = await t.post('/generate', body('lesson', 1));
         expect(result.changes.exercises[0].senseIds).toEqual([]);
+    });
+});
+
+describe('content the learner already has', () => {
+    const LATER = NOW + 5_000;
+    const known = (over = {}) =>
+        sense('s1', 'e1', {
+            translations: ['madre', 'mi traducción'],
+            definition: 'Nota propia',
+            difficulty: 'hard',
+            topicIds: ['other'],
+            conceptIds: ['kx'],
+            ...over,
+        });
+    const single = (over: Partial<Changes> = {}) =>
+        baseSeed({
+            concepts: [concept('k1', 't1', { targetWords: 1, targetExercises: 1 })],
+            entries: [entry('e1', 'mother')],
+            senses: [known()],
+            ...over,
+        });
+    const mother = () => words(word('mother', wordSense(['madre', 'mamá'])));
+
+    test('a known word is linked, completes the level and needs no second call', async () => {
+        const t = await run({ seed: single(), replies: [mother()] }, body('words', 1));
+        expect(t.status).toBe(200);
+        expect(t.chats).toHaveLength(1);
+        expect(t.body.skippedDuplicates).toBe(1);
+        expect(t.body.changes.entries).toEqual([]);
+        expect(t.body.changes.senses).toEqual([
+            { ...known(), topicIds: ['other', 't1'], conceptIds: ['kx', 'k1'], updatedAt: NOW },
+        ]);
+        expect(t.store.applied).toEqual([t.body.changes]);
+    });
+
+    test('updatedAt always moves forward', async () => {
+        const seed = single({ senses: [known({ updatedAt: LATER })] });
+        const t = await run({ seed, replies: [mother()] }, body('words', 1));
+        expect(t.body.changes.senses[0].updatedAt).toBe(LATER + 1);
+    });
+
+    test('a sense that embeddings call the same is linked too', async () => {
+        const t = await run(
+            {
+                seed: single(),
+                vectors: [{ type: 'sense', id: 's1', vector: [1, 0] }],
+                embed: () => [1, 0],
+                replies: [words(word('mother', wordSense(['mamá'])))],
+            },
+            body('words', 1),
+        );
+        expect(t.body.changes.senses).toMatchObject([{ id: 's1', conceptIds: ['kx', 'k1'] }]);
+    });
+
+    test('an edit made while the model was working survives', async () => {
+        const edited = known({ translations: ['madre', 'editada'], updatedAt: 50 });
+        const t = harness({
+            seed: single(),
+            replies: [
+                () => {
+                    t.store.apply('local', { ...t.store.snapshot(), senses: [edited] });
+                    return mother();
+                },
+            ],
+        });
+        const { body: result } = await t.post('/generate', body('words', 1));
+        expect(result.changes.senses[0]).toMatchObject({
+            translations: ['madre', 'editada'],
+            conceptIds: ['kx', 'k1'],
+        });
+    });
+
+    test('links that leave the concepts incomplete are kept and one more call is made', async () => {
+        const seed = single({ concepts: [concept('k1', 't1', { targetWords: 3 })] });
+        const t = await run(
+            { seed, replies: [mother(), words(word('aunt', wordSense(['tía'])))] },
+            body('words', 1),
+        );
+        expect(t.chats).toHaveLength(2);
+        expect(t.body.changes.senses.map((s: any) => s.translations[0])).toEqual(['madre', 'tía']);
+    });
+
+    test('the second call failing does not undo the success', async () => {
+        const seed = single({ concepts: [concept('k1', 't1', { targetWords: 3 })] });
+        const denied = Response.json({}, { status: 402 });
+        const t = await run({ seed, replies: [mother(), denied] }, body('words', 1));
+        expect(t.status).toBe(200);
+        expect(t.body.changes.senses).toHaveLength(1);
+    });
+
+    test('known words of other topics are offered for linking, beyond count', async () => {
+        const t = await run(
+            {
+                seed: single(),
+                replies: [
+                    words(
+                        word('aunt', wordSense(['tía'])),
+                        word('uncle', wordSense(['tío'])),
+                        word('mother', wordSense(['madre'])),
+                    ),
+                ],
+            },
+            body('words', 1),
+        );
+        expect(dataOf(t.chats[0]!)).toMatchObject({ existing: [], knownElsewhere: ['mother'] });
+        expect(t.body.changes.entries).toHaveLength(1);
+        expect(t.body.changes.senses.map((s: any) => s.id)).toContain('s1');
+    });
+
+    const same = () => exercises(toEn('Ella es doctora.', 'She is a doctor.'));
+
+    test('a known exercise is linked and gives a lesson to start', async () => {
+        const row = exercise('x1', { hint: 'Nota propia', conceptIds: ['kx'] });
+        const t = await run(
+            { seed: single({ exercises: [row] }), replies: [same()] },
+            body('lesson', 1),
+        );
+        expect(t.status).toBe(200);
+        expect(t.chats).toHaveLength(1);
+        expect(t.body.skippedDuplicates).toBe(1);
+        expect(t.body.changes.exercises).toEqual([
+            { ...row, topicIds: ['t1'], conceptIds: ['kx', 'k1'], updatedAt: NOW },
+        ]);
+        expect(t.body.changes.lessons).toHaveLength(1);
+        expect(t.body.changes.lessons[0]).toMatchObject({
+            id: t.body.lessonId,
+            items: [{ itemId: 'x1' }],
+        });
+    });
+
+    test('two attempts still give a single lesson', async () => {
+        const seed = single({
+            concepts: [concept('k1', 't1', { targetExercises: 3 })],
+            exercises: [exercise('x1')],
+        });
+        const t = await run(
+            { seed, replies: [same(), exercises(blank('He ___ tall.', 'is'))] },
+            body('lesson', 2),
+        );
+        expect(t.store.snapshot().lessons).toHaveLength(1);
+        expect(t.body.changes.lessons[0].items).toHaveLength(2);
+    });
+
+    test('a plain exercise does not count as a variation', async () => {
+        const t = await run(
+            { seed: single({ exercises: [exercise('x1')] }), replies: [same(), same()] },
+            body('variations', 1),
+        );
+        expect(t.status).toBe(502);
+        expect(t.store.applied).toHaveLength(0);
     });
 });
 
