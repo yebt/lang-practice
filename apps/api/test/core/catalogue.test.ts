@@ -32,8 +32,9 @@ function setup(chat: unknown[], embedding: unknown[] = []) {
     });
     const search = async (q: string, kind: 'chat' | 'embedding' = 'chat') =>
         modelSearchResponseSchema.parse({ models: await catalogue.search(kind, q) }).models;
+    const reasoningFor = (id: string) => catalogue.reasoningFor(id);
     const ids = async (q: string) => (await search(q)).map((found) => found.id);
-    return { calls, state, search, ids };
+    return { calls, state, search, ids, reasoningFor };
 }
 
 describe('matching', () => {
@@ -149,5 +150,42 @@ describe('cache', () => {
         expect(error).toMatchObject({ code: 'ai_unavailable' });
         Object.assign(t.state, { isDown: false, body: null });
         expect(await t.ids('')).toEqual(['a/b']);
+    });
+});
+
+describe('reasoning', () => {
+    const thinker = model('a/thinker', {
+        supported_parameters: ['structured_outputs', 'reasoning'],
+        reasoning: { mandatory: false, supported_efforts: ['high', 'low'] },
+    });
+
+    test('comes from the list the searches use, without publishing it', async () => {
+        const t = setup([thinker, model('a/plain')]);
+        const [lesson, words, found] = await Promise.all([
+            t.reasoningFor('a/thinker'),
+            t.reasoningFor('a/plain'),
+            t.search('thinker'),
+        ]);
+        expect([lesson, words]).toEqual([{ effort: 'low' }, null]);
+        expect(Object.keys(found[0]!)).not.toContain('reasoning');
+        expect(await t.reasoningFor('a/missing')).toBeNull();
+        expect(t.calls).toHaveLength(1);
+    });
+
+    test('an expired copy answers at once and is renewed behind', async () => {
+        const t = setup([thinker]);
+        await t.search('');
+        t.state.now = HOUR + 1;
+        t.state.isDown = true;
+        const answer = t.reasoningFor('a/thinker');
+        expect(await Promise.race([answer, Promise.resolve('late')])).not.toBe('late');
+        expect(await answer).toEqual({ effort: 'low' });
+        expect(t.calls).toHaveLength(2);
+    });
+
+    test('one unreadable value does not hide the model', async () => {
+        const t = setup([{ ...thinker, reasoning: 7 }]);
+        expect(await t.reasoningFor('a/thinker')).toBeNull();
+        expect(await t.ids('')).toEqual(['a/thinker']);
     });
 });

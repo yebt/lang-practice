@@ -1,12 +1,15 @@
 <script lang="ts">
     import { href } from '../lib/route';
     import { connection } from '../lib/state/connection.svelte';
+    import Elapsed from './Elapsed.svelte';
     import FieldError from './FieldError.svelte';
     import Spinner from './Spinner.svelte';
 
     interface Props {
         label: string;
         busyLabel: string;
+        /** What the learner can do meanwhile. */
+        busyNote?: string;
         isBusy: boolean;
         error?: string | null;
         isPrimary?: boolean;
@@ -17,6 +20,7 @@
     let {
         label,
         busyLabel,
+        busyNote,
         isBusy,
         error = null,
         isPrimary = false,
@@ -48,6 +52,8 @@
         {#if isBusy && oncancel}
             <button class="button plain" type="button" onclick={oncancel}>Cancelar</button>
         {/if}
+        <!-- Outside the status below, or it would be announced every second. -->
+        {#if isBusy}<Elapsed />{/if}
     </div>
     {#if blocked}
         <p class="note blocked">
@@ -56,7 +62,10 @@
         </p>
     {/if}
     <div role="status">
-        {#if isBusy}<span class="visually-hidden">{busyLabel}</span>{/if}
+        {#if isBusy}
+            <span class="visually-hidden">{busyLabel}</span>
+            {#if busyNote}<p class="note">{busyNote}</p>{/if}
+        {/if}
         <FieldError message={isBusy ? null : error} />
     </div>
 </div>

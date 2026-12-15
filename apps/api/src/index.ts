@@ -4,7 +4,7 @@ import { loadConfig, readEnvFile } from './config';
 import { LOCAL_USER_ID } from './ports';
 
 const config = loadConfig({ ...readEnvFile(), ...process.env });
-const { app, db, ai, indexer } = compose(config);
+const { app, db, ai, indexer } = compose(config, { log: console.log });
 
 const server = Bun.serve({
     hostname: config.host,

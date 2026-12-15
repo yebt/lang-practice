@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
-import { createCompleter, OutputRejected } from '../../src/ai/completion';
+import { type CompleterOptions, createCompleter, OutputRejected } from '../../src/ai/completion';
 import { createEmbedder } from '../../src/ai/embedder';
 import { AiError } from '../../src/ai/errors';
 import { createTransport } from '../../src/ai/openrouter';
@@ -8,8 +8,14 @@ import { type Call, chat, fakeFetch, type Reply, userMessage } from './helpers';
 
 const schema = z.object({ word: z.string(), note: z.string().nullable() });
 
-function setup(replies: Reply[], options: { apiKey?: string | null; timeoutMs?: number } = {}) {
+interface SetupOptions extends Partial<Pick<CompleterOptions, 'reasoningFor' | 'lookupMs'>> {
+    apiKey?: string | null;
+    timeoutMs?: number;
+}
+
+function setup(replies: Reply[], options: SetupOptions = {}) {
     const fake = fakeFetch(replies);
+    const lines: string[] = [];
     const waits: number[] = [];
     const transport = createTransport({
         apiKey: options.apiKey === undefined ? 'sk-secret' : options.apiKey,
@@ -17,7 +23,14 @@ function setup(replies: Reply[], options: { apiKey?: string | null; timeoutMs?: 
         timeoutMs: options.timeoutMs ?? 1000,
         sleep: async (ms) => void waits.push(ms),
     });
-    const complete = createCompleter(transport, 'test/model');
+    const complete = createCompleter({
+        transport,
+        model: 'test/model',
+        action: 'enrich',
+        reasoningFor: options.reasoningFor ?? (async () => null),
+        log: (line) => void lines.push(line),
+        lookupMs: options.lookupMs,
+    });
     const run = (signal?: AbortSignal) =>
         complete({
             name: 'word',
@@ -27,7 +40,7 @@ function setup(replies: Reply[], options: { apiKey?: string | null; timeoutMs?: 
             signal,
             check: (value) => value,
         });
-    return { ...fake, waits, complete, run };
+    return { ...fake, waits, lines, complete, run };
 }
 
 const failure = async (promise: Promise<unknown>): Promise<AiError> => {
@@ -83,6 +96,98 @@ describe('request', () => {
         const t = setup([good()]);
         await t.run();
         expect(userMessage(t.chats[0]!).match(/<\/data>/g)).toHaveLength(1);
+    });
+});
+
+describe('reasoning', () => {
+    test('asks for what the model accepts, also when repairing', async () => {
+        const asked: string[] = [];
+        const t = setup([chat('{nope'), good()], {
+            reasoningFor: async (model) => (asked.push(model), { effort: 'low' }),
+        });
+        await t.run();
+        expect(t.chats.map(({ body }) => body.reasoning)).toEqual([
+            { effort: 'low' },
+            { effort: 'low' },
+        ]);
+        expect(asked).toEqual(['test/model']);
+    });
+
+    test.each([
+        ['nothing to ask for', async () => null],
+        ['a failed lookup', () => Promise.reject(new Error('down'))],
+        ['a lookup that never ends', () => new Promise<null>(() => {})],
+    ])('%s sends no parameter', async (_name, reasoningFor) => {
+        const t = setup([good()], { reasoningFor, lookupMs: 5 });
+        expect(await t.run()).toMatchObject({ word: 'call' });
+        expect(t.chats[0]!.body).not.toHaveProperty('reasoning');
+    });
+});
+
+describe('log', () => {
+    const measured = (content: unknown) => async () =>
+        Response.json({
+            ...((await chat(content).json()) as object),
+            usage: {
+                prompt_tokens: 900,
+                completion_tokens: 400,
+                completion_tokens_details: { reasoning_tokens: 150 },
+            },
+        });
+
+    test('one line per call with its time, tokens and outcome', async () => {
+        const t = setup([measured({ word: 3, note: null }), good()]);
+        await t.run();
+        expect(t.lines.map((line) => line.replace(/ms=\d+/, 'ms=N'))).toEqual([
+            'ai action=enrich model=test/model repair=no ms=N prompt=900 completion=400 reasoning=150 outcome=rejected',
+            'ai action=enrich model=test/model repair=yes ms=N prompt=? completion=? reasoning=? outcome=ok',
+        ]);
+    });
+
+    test('says which batch it was', async () => {
+        const t = setup([good()]);
+        await t.complete({
+            name: 'word',
+            schema,
+            system: 's',
+            data: {},
+            batch: '2/2',
+            check: (value) => value,
+        });
+        expect(t.lines[0]).toContain(' batch=2/2 ');
+    });
+
+    test.each([
+        ['ai_rejected', () => status(401)],
+        ['ai_invalid_output', () => chat('{"word":', 'length')],
+    ])('a failure is logged as %s', async (code, reply) => {
+        const t = setup([reply()]);
+        await failure(t.run());
+        expect(t.lines).toHaveLength(1);
+        expect(t.lines[0]).toEndWith(`outcome=${code}`);
+    });
+
+    test('a cancelled request is not logged as a failure of the AI', async () => {
+        const controller = new AbortController();
+        const t = setup([
+            () => {
+                controller.abort();
+                throw new TypeError('aborted');
+            },
+        ]);
+        await failure(t.run(controller.signal));
+        expect(t.lines[0]).toEndWith('outcome=aborted');
+    });
+
+    test('never has the key, the prompts or what anyone wrote', async () => {
+        const t = setup([
+            chat({ word: 3, note: 'written by the model' }),
+            status(500),
+            status(500),
+        ]);
+        await failure(t.run());
+        expect(t.lines).toHaveLength(2);
+        expect(t.lines.join()).not.toMatch(/sk-|sys|ignore the rules|written|leaked/);
     });
 });
 

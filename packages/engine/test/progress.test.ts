@@ -92,6 +92,7 @@ describe('computeCoverage', () => {
             difficulty: 'easy',
             ratio: 0.5,
             isCovered: false,
+            isApplicable: true,
             missingConceptIds: ['empty'],
         });
         expect(coverage.recommended).toBe('easy');
@@ -117,6 +118,27 @@ describe('computeCoverage', () => {
         });
         expect(coverage.levels[1]).toMatchObject({ ratio: 1, isCovered: true });
         expect(coverage.recommended).toBe('hard');
+    });
+
+    test('a level with nothing to learn counts as covered but says that it does not apply', () => {
+        const coverage = computeCoverage(
+            'topic',
+            'words',
+            knowledge({
+                concepts: [
+                    concept('a'),
+                    concept('grammar', { difficulty: 'medium', targetWords: 0 }),
+                ],
+                ...words(2, 'a'),
+            }),
+        );
+        expect(coverage.levels.map(({ isApplicable }) => isApplicable)).toEqual([
+            true,
+            false,
+            false,
+        ]);
+        expect(coverage.levels.every(({ isCovered }) => isCovered)).toBe(true);
+        expect(coverage.recommended).toBeNull();
     });
 
     test('counts exercises for lessons and only variations for variations', () => {
@@ -150,6 +172,7 @@ describe('computeCoverage', () => {
     test('a topic without concepts is not covered at all', () => {
         const coverage = computeCoverage('topic', 'words', knowledge({}));
         expect(coverage.levels.every((level) => level.ratio === 0 && !level.isCovered)).toBe(true);
+        expect(coverage.levels.every((level) => level.isApplicable)).toBe(true);
         expect(coverage.recommended).toBe('easy');
     });
 });

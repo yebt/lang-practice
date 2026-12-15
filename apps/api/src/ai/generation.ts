@@ -3,9 +3,6 @@ import { computeCoverage } from '@lp/engine';
 import type { AiContext } from './context';
 import { AiError } from './errors';
 
-/** Asked on top of `count`, so a few dropped items do not leave the learner short. */
-export const SPARE_ITEMS = 2;
-
 export interface GenerationJob {
     ctx: AiContext;
     userId: string;
@@ -77,13 +74,12 @@ export class Aliases<T extends { id: string }> {
         return this.rows.map((row, index) => ({ alias: aliases[index]!, ...describe(row) }));
     }
 
-    /** Ids of the known aliases whose row is still among `live`. */
-    resolve(aliases: string[], live: { id: string }[]): string[] {
-        const ids = new Set(aliases.map((alias) => this.ids.get(alias.trim())));
-        return live.filter((row) => ids.has(row.id)).map((row) => row.id);
+    /** Ids of the known aliases. */
+    resolve(aliases: string[]): string[] {
+        return [...new Set(aliases.flatMap((alias) => this.ids.get(alias.trim()) ?? []))];
     }
 }
 
-/** Below this the reply is worth a repair; above it, invalid items are just dropped. */
-export const isEnough = (valid: number, request: GenerateRequest): boolean =>
-    valid >= Math.ceil(request.count / 2);
+/** The ids whose row was not deleted while the model was writing, in the order of the rows. */
+export const stillIn = (live: { id: string }[], ids: string[]): string[] =>
+    live.filter((row) => ids.includes(row.id)).map((row) => row.id);

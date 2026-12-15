@@ -36,12 +36,14 @@ function coverLevel(
         level.reduce((total, concept) => total + valueOf(concept), 0);
 
     const target = sum(targetOf);
-    const ratioWithoutTarget = concepts.length === 0 ? 0 : 1;
-    const ratio = target === 0 ? ratioWithoutTarget : sum(existingOf) / target;
+    const isApplicable = target > 0 || concepts.length === 0;
+    // With nothing to learn it counts as covered, so it is never recommended.
+    const ratio = isApplicable ? sum(existingOf) / (target || 1) : 1;
     return {
         difficulty,
         ratio,
         isCovered: ratio >= COVERED_RATIO,
+        isApplicable,
         missingConceptIds: level
             .filter((concept) => existingOf(concept) < targetOf(concept))
             .map((concept) => concept.id),

@@ -2,6 +2,12 @@ import { type ModelOption, modelOptionSchema, type ModelSearchRequest } from '@l
 import { z } from 'zod';
 import { AiError } from '../ai/errors';
 import { getJson } from '../ai/openrouter';
+import {
+    chooseReasoning,
+    modelReasoningSchema,
+    type ReasoningFor,
+    type ReasoningRequest,
+} from '../ai/reasoning';
 import { createSingleFlight } from '../ai/single-flight';
 
 type Kind = ModelSearchRequest['kind'];
@@ -22,10 +28,12 @@ const modelSchema = z.object({
         .object({ prompt: z.string().optional(), completion: z.string().optional() })
         .catch({}),
     supported_parameters: z.array(z.string()).catch([]),
+    reasoning: modelReasoningSchema,
 });
 
 interface Listed {
     option: ModelOption;
+    reasoning: ReasoningRequest | null;
     created: number;
     /** Lowercase id and name. */
     text: string;
@@ -40,6 +48,8 @@ interface CatalogueOptions {
 
 export interface Catalogue {
     search(kind: Kind, query: string): Promise<ModelOption[]>;
+    /** Null for a model that is not listed. Never waits for a list when there is an old copy. */
+    reasoningFor: ReasoningFor;
 }
 
 /** OpenRouter's public model lists, which need no key. */
@@ -60,11 +70,22 @@ export function createCatalogue({ fetch, now = Date.now }: CatalogueOptions): Ca
         }
     }
 
+    async function list(kind: Kind): Promise<Listed[]> {
+        const copy = copies.get(kind);
+        const isFresh = copy && now() < copy.expiresAt;
+        return isFresh ? copy.models : share(kind, () => refresh(kind));
+    }
+
     return {
+        async reasoningFor(model) {
+            const copy = copies.get('chat');
+            const renewed = list('chat');
+            // With a copy it cannot fail, so nothing is left unhandled.
+            const models = copy?.models ?? (await renewed);
+            return models.find(({ option }) => option.id === model)?.reasoning ?? null;
+        },
         async search(kind, query) {
-            const copy = copies.get(kind);
-            const isFresh = copy && now() < copy.expiresAt;
-            const models = isFresh ? copy.models : await share(kind, () => refresh(kind));
+            const models = await list(kind);
             return rank(models, query.trim().toLowerCase())
                 .slice(0, MAX_RESULTS)
                 .map(({ option }) => option);
@@ -112,6 +133,7 @@ function parseModel(kind: Kind, item: unknown): Listed | null {
     const name = option.name.toLowerCase();
     return {
         option,
+        reasoning: chooseReasoning(model.reasoning, model.supported_parameters),
         created: model.created,
         text: `${id} ${name}`,
         starts: [

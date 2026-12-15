@@ -59,12 +59,20 @@
 
     async function run(task: (signal: AbortSignal) => Promise<void>) {
         const request = new AbortController();
+        const here = href.topic(topicId, kind);
         running = request;
         aiError = null;
         try {
             await task(request.signal);
         } catch (error) {
-            if (!request.signal.aborted) aiError = errorMessage(error);
+            if (request.signal.aborted) return;
+            aiError = errorMessage(error);
+            if (isOpen) return;
+            // Nobody is left to read it there, and they were told that we would let them know.
+            notices.show({
+                message: 'La IA no pudo terminar lo que pediste.',
+                action: { label: 'Ver el tema', run: () => router.go(here) },
+            });
         } finally {
             running = null;
         }
@@ -81,6 +89,8 @@
 
     const generate = () =>
         run(async (signal) => {
+            // Read now: the screen may be gone when the answer arrives.
+            const words = href.vocabulary(topicId);
             const { changes, lessonId } = await generateContent(topicId, kind, difficulty, signal);
             chosen = null;
             const added = changes.senses.length + changes.exercises.length;
@@ -88,7 +98,7 @@
                 aiError = 'No salió nada que no tuvieras ya. Prueba con otro nivel.';
                 return;
             }
-            const target = lessonId ? href.practice(lessonId) : href.vocabulary(topicId);
+            const target = lessonId ? href.practice(lessonId) : words;
             if (isOpen && lessonId) {
                 router.go(target);
                 return;
@@ -190,7 +200,8 @@
                 <AiButton
                     isPrimary
                     label={kind === 'words' ? 'Generar palabras' : 'Generar y practicar'}
-                    busyLabel="Generando, puede tardar un poco"
+                    busyLabel="Generando"
+                    busyNote="Puede tardar un poco. Puedes seguir usando la app: te avisaremos cuando esté listo."
                     isBusy={running !== null}
                     error={aiError}
                     onclick={generate}

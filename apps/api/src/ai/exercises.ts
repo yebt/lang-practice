@@ -13,6 +13,7 @@ import {
 } from '@lp/contracts';
 import { conceptMastery } from '@lp/engine';
 import { z } from 'zod';
+import { type Batch, isEnough, runBatches, splitBatches } from './batches';
 import { OutputRejected } from './completion';
 import { rowFields, type AiContext } from './context';
 import { checkExercise, type ExerciseContent } from './exercise-rules';
@@ -20,9 +21,8 @@ import {
     Aliases,
     areCovered,
     focusConcepts,
-    isEnough,
     requireTopic,
-    SPARE_ITEMS,
+    stillIn,
     type GenerationJob,
     type GenerationOutcome,
 } from './generation';
@@ -67,11 +67,12 @@ const outputSchema = z.object({
 });
 type RawExercise = z.infer<typeof outputSchema>['exercises'][number];
 
+/** Aliases only mean something inside their batch, so drafts carry ids. */
 interface Draft {
     content: ExerciseContent;
-    concepts: string[];
-    senses: string[];
-    variationOf: string | null;
+    conceptIds: string[];
+    senseIds: string[];
+    sourceId: string | undefined;
 }
 
 /** `lesson` teaches what the syllabus still misses; `variations` recombine what is mastered. */
@@ -84,42 +85,57 @@ export async function generateExercises(job: GenerationJob): Promise<GenerationO
         ? variationConcepts(request, before)
         : { anchors: focusConcepts(request, before), mastered: [] };
 
-    const concepts = new Aliases('c', [...anchors, ...mastered]);
     const senses = new Aliases('s', pickVocabulary(request, before));
-    const sources = new Aliases('x', isVariation ? pickSources(concepts.rows, before) : []);
-    const listed = concepts.describe(({ label }) => ({ label }));
     const entries = new Map(before.entries.map((entry) => [entry.id, entry.english]));
 
-    const drafts = await ctx.complete({
-        name: 'exercises',
-        schema: outputSchema,
-        system: isVariation ? VARIATIONS_PROMPT : LESSON_PROMPT,
-        data: {
-            topic: topic.name,
-            difficulty: request.difficulty,
-            count: request.count + SPARE_ITEMS,
-            ...(isVariation
-                ? {
-                      topicConcepts: listed.slice(0, anchors.length),
-                      masteredConcepts: listed.slice(anchors.length),
-                      sources: sources.describe(({ prompt, answers }) => ({
-                          prompt,
-                          answer: answers[0]!,
-                      })),
-                  }
-                : { concepts: listed }),
-            vocabulary: senses.describe((sense) => ({
-                english: entries.get(sense.entryId)!,
-                spanish: sense.translations.slice(0, 3),
-            })),
-            existing: cleanList([
-                ...rejected,
-                ...existingExercises(before, topic.id, new Set(sources.rows.map(({ id }) => id))),
-            ]),
-        },
-        signal,
-        check: (output, isFinal) => checkDrafts(output.exercises, request, ctx.random, isFinal),
-    });
+    async function write(batch: Batch): Promise<Draft[]> {
+        const concepts = new Aliases('c', [...batch.concepts, ...mastered]);
+        const sources = new Aliases('x', isVariation ? pickSources(concepts.rows, before) : []);
+        const listed = concepts.describe(({ label }) => ({ label }));
+        const written = await ctx.complete({
+            name: 'exercises',
+            schema: outputSchema,
+            system: isVariation ? VARIATIONS_PROMPT : LESSON_PROMPT,
+            data: {
+                topic: topic.name,
+                difficulty: request.difficulty,
+                count: batch.asked,
+                ...(isVariation
+                    ? {
+                          topicConcepts: listed.slice(0, batch.concepts.length),
+                          masteredConcepts: listed.slice(batch.concepts.length),
+                          sources: sources.describe(({ prompt, answers }) => ({
+                              prompt,
+                              answer: answers[0]!,
+                          })),
+                      }
+                    : { concepts: listed }),
+                vocabulary: senses.describe((sense) => ({
+                    english: entries.get(sense.entryId)!,
+                    spanish: sense.translations.slice(0, 3),
+                })),
+                existing: cleanList([
+                    ...rejected,
+                    ...existingExercises(
+                        before,
+                        topic.id,
+                        new Set(sources.rows.map(({ id }) => id)),
+                    ),
+                ]),
+            },
+            signal,
+            batch: batch.name,
+            check: (output, isFinal) =>
+                checkExercises(output.exercises, batch, request, ctx.random, isFinal),
+        });
+        return written.map(({ raw, content }) => ({
+            content,
+            conceptIds: concepts.resolve(raw.concepts),
+            senseIds: senses.resolve(raw.senses),
+            sourceId: sources.resolve([raw.variationOf ?? ''])[0],
+        }));
+    }
+    const drafts = await runBatches(splitBatches(request.count, anchors), signal, write);
     const vectors = await embedQuietly(
         ctx,
         drafts.map((draft) => describeExercise(draft.content)),
@@ -136,23 +152,23 @@ export async function generateExercises(job: GenerationJob): Promise<GenerationO
     for (const { draft, stored } of repeated) {
         // A plain exercise would not count as a variation, so linking it would achieve nothing.
         if (!stored || (isVariation && !stored.isVariation)) continue;
-        const conceptIds = concepts.resolve(draft.concepts, k.concepts);
+        const conceptIds = stillIn(k.concepts, draft.conceptIds);
         links.add(stored, topicsOf(topic, conceptIds, k), conceptIds);
     }
     for (const draft of kept) {
-        const conceptIds = concepts.resolve(draft.concepts, k.concepts);
+        const conceptIds = stillIn(k.concepts, draft.conceptIds);
         const exercise: Exercise = {
             ...rowFields(newId(), now),
             ...draft.content,
             difficulty: request.difficulty,
             topicIds: topicsOf(topic, conceptIds, k),
             conceptIds,
-            senseIds: senses.resolve(draft.senses, k.senses),
+            senseIds: stillIn(k.senses, draft.senseIds),
             isVariation,
             source: 'ai',
         };
         changes.exercises.push(exercise);
-        const [sourceId] = sources.resolve([draft.variationOf ?? ''], k.exercises);
+        const [sourceId] = stillIn(k.exercises, draft.sourceId ? [draft.sourceId] : []);
         if (!sourceId) continue;
         changes.edges.push({
             ...rowFields(newId(), now),
@@ -261,23 +277,25 @@ function existingExercises(k: Changes, topicId: string, listed: Set<string>): st
 const describeExercise = ({ prompt, answers }: Pick<Exercise, 'prompt' | 'answers'>): string =>
     `${prompt}: ${answers[0]}`;
 
-function checkDrafts(
-    raw: RawExercise[],
+function checkExercises(
+    written: RawExercise[],
+    batch: Batch,
     request: GenerateRequest,
     random: () => number,
     isFinal: boolean,
-): Draft[] {
-    const drafts = raw.flatMap((exercise): Draft[] => {
-        const content = checkExercise(exercise, random);
-        return content ? [{ ...exercise, content }] : [];
+): { raw: RawExercise; content: ExerciseContent }[] {
+    const drafts = written.flatMap((raw) => {
+        const content = checkExercise(raw, random);
+        return content ? [{ raw, content }] : [];
     });
     const issues: string[] = [];
-    if (drafts.length === 0 || !isEnough(drafts.length, request)) {
+    if (drafts.length === 0 || !isEnough(drafts.length, batch)) {
         issues.push(
-            `Only ${drafts.length} of ${raw.length} exercises follow the rules: one ___ in fill_blank, 3 or 4 different options with a single correct one, prompts without the answer, and the right language on each side.`,
+            `Only ${drafts.length} of ${written.length} exercises follow the rules: one ___ in fill_blank, 3 or 4 different options with a single correct one, prompts without the answer, and the right language on each side.`,
         );
     }
     const types = new Set(drafts.map((draft) => draft.content.type));
+    // Counted on the whole lesson: two batches of the same single type would not be mixed.
     if (request.count >= MIN_COUNT_TO_MIX && types.size === 1) {
         issues.push('Mix the four exercise types.');
     }

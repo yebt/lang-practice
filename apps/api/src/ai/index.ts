@@ -3,6 +3,7 @@ import type { Hono } from 'hono';
 import type { Embedder } from '../ports';
 import { createRoutes } from './routes';
 import {
+    type AiClient,
     type AiDeps,
     type AiServices,
     type AiSettings,
@@ -12,10 +13,9 @@ import {
 
 export type { AiDeps, AiSettings } from './services';
 
-export interface AiOptions {
+export interface AiOptions extends Partial<AiClient> {
     /** Read on every request. Must return the same object until the settings change. */
     settings: (userId: string) => AiSettings;
-    fetch?: typeof fetch;
 }
 
 export interface Ai {
@@ -26,7 +26,12 @@ export interface Ai {
     routes(deps: AiDeps): Hono;
 }
 
-export function createAi({ settings, fetch = globalThis.fetch }: AiOptions): Ai {
+export function createAi({
+    settings,
+    fetch = globalThis.fetch,
+    reasoningFor = async () => null,
+    log = () => {},
+}: AiOptions): Ai {
     return {
         status(userId) {
             const { apiKey, models } = settings(userId);
@@ -39,7 +44,7 @@ export function createAi({ settings, fetch = globalThis.fetch }: AiOptions): Ai 
                 const current = settings(userId);
                 let found = services.get(current);
                 if (!found) {
-                    found = createServices(current, deps, fetch);
+                    found = createServices(current, deps, { fetch, reasoningFor, log });
                     services.set(current, found);
                 }
                 return found;

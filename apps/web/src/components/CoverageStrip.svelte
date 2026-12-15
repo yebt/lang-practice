@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Coverage } from '@lp/contracts';
-    import { DIFFICULTY_NAMES, percent } from '../lib/labels';
+    import { DIFFICULTY_NAMES, levelNote } from '../lib/labels';
 
     let { coverage }: { coverage: Coverage } = $props();
 </script>
@@ -10,9 +10,10 @@
         <li>
             <span class="name">{DIFFICULTY_NAMES[level.difficulty]}</span>
             <span class="track" aria-hidden="true">
-                <span class="fill" style:width={`${level.ratio * 100}%`}></span>
+                <span class="fill" style:width={`${level.isApplicable ? level.ratio * 100 : 0}%`}
+                ></span>
             </span>
-            <span class="note">{level.isCovered ? 'Cubierto' : percent(level.ratio)}</span>
+            <span class="note">{levelNote(level)}</span>
         </li>
     {/each}
 </ul>

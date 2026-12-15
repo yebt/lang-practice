@@ -7,7 +7,10 @@ const VISIBLE_MS = 4_000;
 /** Long enough to read it and decide to undo. */
 const VISIBLE_WITH_ACTION_MS = 9_000;
 
-/** One short message at a time. Never for errors: those stay beside what caused them. */
+/**
+ * One short message at a time. Never for errors, which stay beside what caused them, unless the
+ * learner has left that screen.
+ */
 class NoticeState {
     current = $state.raw<Notice | null>(null);
     private timer = 0;

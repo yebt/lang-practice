@@ -2,6 +2,7 @@
     import { flushSync, onMount } from 'svelte';
     import { newId, type Lesson, type Review } from '@lp/contracts';
     import { buildQuestion, grade, type Knowledge, type Question } from '@lp/engine';
+    import AnswerBox from '../components/AnswerBox.svelte';
     import ExpectedAnswers from '../components/ExpectedAnswers.svelte';
     import ExplanationNote from '../components/ExplanationNote.svelte';
     import FieldError from '../components/FieldError.svelte';
@@ -33,7 +34,7 @@
     let saveError = $state(false);
     let shownAt = 0;
 
-    let answerInput = $state<HTMLInputElement>();
+    let answerInput = $state<HTMLInputElement | HTMLTextAreaElement>();
     let answerStatus = $state<HTMLElement>();
     let continueButton = $state<HTMLButtonElement>();
     let summaryHeading = $state<HTMLElement>();
@@ -273,21 +274,13 @@
                         {:else}
                             <div class="field">
                                 <label for="answer">Tu respuesta</label>
-                                <input
+                                <AnswerBox
                                     id="answer"
-                                    class="answer"
-                                    type="text"
-                                    maxlength="500"
                                     lang={languages.answer}
-                                    autocomplete="off"
-                                    autocapitalize="off"
-                                    autocorrect="off"
-                                    spellcheck="false"
-                                    enterkeyhint="go"
-                                    bind:this={answerInput}
+                                    bind:element={answerInput}
                                     bind:value={answer}
                                     oninput={() => (otherUse = null)}
-                                    aria-describedby="instruction prompt hint answer-hint"
+                                    describedby="instruction prompt hint answer-hint"
                                 />
                             </div>
                         {/if}
@@ -439,9 +432,6 @@
     .prompt.long {
         font-size: 1.375rem;
         line-height: 1.35;
-    }
-    .answer {
-        font-size: 1.25rem;
     }
     .grow {
         flex: 1;

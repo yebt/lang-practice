@@ -5,6 +5,7 @@ import {
     partOfSpeechSchema,
     senseDraftSchema,
     type Changes,
+    type Concept,
     type Edge,
     type Entry,
     type PartOfSpeech,
@@ -12,15 +13,15 @@ import {
     type SenseDraft,
 } from '@lp/contracts';
 import { z } from 'zod';
+import { isEnough, runBatches, splitBatches } from './batches';
 import { OutputRejected } from './completion';
 import { rowFields, type AiContext } from './context';
 import {
     Aliases,
     areCovered,
     focusConcepts,
-    isEnough,
     requireTopic,
-    SPARE_ITEMS,
+    stillIn,
     type GenerationJob,
     type GenerationOutcome,
 } from './generation';
@@ -58,7 +59,7 @@ type RawWord = z.infer<typeof outputSchema>['words'][number];
 
 interface DraftSense {
     content: SenseDraft;
-    concepts: string[];
+    conceptIds: string[];
     related: { relation: 'synonym' | 'antonym' | 'confusable'; words: string[] }[];
 }
 interface DraftWord {
@@ -71,30 +72,36 @@ export async function generateWords(job: GenerationJob): Promise<GenerationOutco
     const { ctx, userId, request, signal, rejected } = job;
     const before = ctx.store.snapshot(userId);
     const topic = requireTopic(before, request.topicId);
-    const concepts = new Aliases('c', focusConcepts(request, before));
+    const targeted = focusConcepts(request, before);
+    const listed = knownWords(before, topic.id, rejected);
 
-    const drafts = await ctx.complete({
-        name: 'vocabulary',
-        schema: outputSchema,
-        system: WORDS_PROMPT,
-        data: {
-            topic: topic.name,
-            difficulty: request.difficulty,
-            count: request.count + SPARE_ITEMS,
-            concepts: concepts.describe(({ label }) => ({ label })),
-            ...knownWords(before, topic.id, rejected),
-        },
-        signal,
-        check: ({ words }, isFinal) => {
-            const valid = checkWords(words, request.difficulty);
-            if (valid.length === 0 || (!isFinal && !isEnough(valid.length, request))) {
-                throw new OutputRejected([
-                    'Too few usable words: each one needs "english" and a sense with Spanish translations.',
-                ]);
-            }
-            return valid;
-        },
+    const written = await runBatches(splitBatches(request.count, targeted), signal, (batch) => {
+        const concepts = new Aliases('c', batch.concepts);
+        return ctx.complete({
+            name: 'vocabulary',
+            schema: outputSchema,
+            system: WORDS_PROMPT,
+            data: {
+                topic: topic.name,
+                difficulty: request.difficulty,
+                count: batch.asked,
+                concepts: concepts.describe(({ label }) => ({ label })),
+                ...listed,
+            },
+            signal,
+            batch: batch.name,
+            check: ({ words }, isFinal) => {
+                const valid = checkWords(words, request.difficulty, concepts);
+                if (valid.length === 0 || (!isFinal && !isEnough(valid.length, batch))) {
+                    throw new OutputRejected([
+                        'Too few usable words: each one needs "english" and a sense with Spanish translations.',
+                    ]);
+                }
+                return valid;
+            },
+        });
     });
+    const drafts = mergeWords(written);
     const vectors = await embedCandidates(ctx, drafts, before);
 
     // From here to `apply` there must be no await: the plan depends on this snapshot.
@@ -117,7 +124,7 @@ export async function generateWords(job: GenerationJob): Promise<GenerationOutco
         const siblings = k.senses.filter((sense) => sense.entryId === entry.id);
         const added: typeof created = [];
         for (const draft of word.senses) {
-            const conceptIds = concepts.resolve(draft.concepts, k.concepts);
+            const conceptIds = stillIn(k.concepts, draft.conceptIds);
             const isSameKind = (sense: Sense) => sense.partOfSpeech === draft.content.partOfSpeech;
             const stored = siblings.filter(isSameKind);
             const known =
@@ -151,7 +158,7 @@ export async function generateWords(job: GenerationJob): Promise<GenerationOutco
 
     ctx.store.apply(userId, changes);
     const isComplete =
-        created.length > 0 || areCovered(concepts.rows, request, ctx.store.snapshot(userId));
+        created.length > 0 || areCovered(targeted, request, ctx.store.snapshot(userId));
     return { changes, isComplete, duplicates };
 }
 
@@ -174,18 +181,31 @@ function knownWords(
     return { existing, knownElsewhere: knownElsewhere.slice(0, MAX_EXISTING) };
 }
 
-function checkWords(words: RawWord[], difficulty: SenseDraft['difficulty']): DraftWord[] {
-    const drafts = new Map<string, DraftWord>();
-    for (const word of words) {
-        const senses = word.senses.flatMap((sense) => checkSense(sense, difficulty) ?? []);
+function checkWords(
+    words: RawWord[],
+    difficulty: SenseDraft['difficulty'],
+    concepts: Aliases<Concept>,
+): DraftWord[] {
+    const drafts = words.flatMap((word): DraftWord[] => {
+        const senses = word.senses.flatMap(
+            (sense) => checkSense(sense, difficulty, concepts) ?? [],
+        );
         const english = entrySchema.shape.english.safeParse(dictionaryForm(word));
-        if (!english.success || senses.length === 0) continue;
-        const key = textKey(english.data);
-        const same = drafts.get(key);
-        const all = [...(same?.senses ?? []), ...senses].slice(0, MAX_SENSES_PER_WORD);
-        drafts.set(key, { english: english.data, kind: word.kind, senses: all });
+        if (!english.success || senses.length === 0) return [];
+        return [{ english: english.data, kind: word.kind, senses }];
+    });
+    return mergeWords(drafts);
+}
+
+/** The same word may come twice in a reply, or once in each batch. */
+function mergeWords(words: DraftWord[]): DraftWord[] {
+    const merged = new Map<string, DraftWord>();
+    for (const word of words) {
+        const key = textKey(word.english);
+        const senses = [...(merged.get(key)?.senses ?? []), ...word.senses];
+        merged.set(key, { ...word, senses: senses.slice(0, MAX_SENSES_PER_WORD) });
     }
-    return [...drafts.values()];
+    return [...merged.values()];
 }
 
 const isVerb = (partOfSpeech: PartOfSpeech): boolean =>
@@ -199,6 +219,7 @@ const dictionaryForm = ({ english, senses }: RawWord): string =>
 function checkSense(
     raw: RawWord['senses'][number],
     difficulty: SenseDraft['difficulty'],
+    concepts: Aliases<Concept>,
 ): DraftSense | null {
     const parsed = senseDraftSchema.safeParse({
         partOfSpeech: raw.partOfSpeech,
@@ -211,7 +232,7 @@ function checkSense(
     if (!parsed.success) return null;
     return {
         content: parsed.data,
-        concepts: raw.concepts,
+        conceptIds: concepts.resolve(raw.concepts),
         related: [
             { relation: 'synonym', words: raw.synonyms },
             { relation: 'antonym', words: raw.antonyms },

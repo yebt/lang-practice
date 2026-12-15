@@ -211,6 +211,8 @@ export const levelCoverageSchema = z.object({
     /** 0..1 */
     ratio: z.number().min(0).max(1),
     isCovered: z.boolean(),
+    /** False when the syllabus has nothing to learn here, which also counts as covered. */
+    isApplicable: z.boolean(),
     missingConceptIds: z.array(id),
 });
 export const coverageSchema = z.object({

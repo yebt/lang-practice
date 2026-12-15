@@ -200,6 +200,7 @@ export interface HarnessOptions {
     apiKey?: string | null;
     /** The model the stored vectors come from. */
     indexedModel?: string;
+    signal?: AbortSignal;
 }
 
 export const aiSettings = (
@@ -229,7 +230,12 @@ export function harness(options: HarnessOptions = {}) {
     const fake = fakeFetch(options.replies ?? [], options.embed);
     const store = new FakeStore(options.seed);
     let settings = aiSettings({ apiKey: options.apiKey });
-    const ai = createAi({ settings: () => settings, fetch: fake.fetch });
+    const lines: string[] = [];
+    const ai = createAi({
+        settings: () => settings,
+        fetch: fake.fetch,
+        log: (line) => void lines.push(line),
+    });
     const configure = (next: AiSettings) => void (settings = next);
     const app = new Hono<{ Variables: { userId: string } }>();
     app.use('*', async (c, next) => {
@@ -254,10 +260,11 @@ export function harness(options: HarnessOptions = {}) {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: typeof body === 'string' ? body : JSON.stringify(body),
+            signal: options.signal ?? null,
         });
         return { status: response.status, body: (await response.json()) as any };
     };
-    return { ...fake, ai, store, post, configure };
+    return { ...fake, ai, store, lines, post, configure };
 }
 
 /** What the model was given, as parsed from the delimited data block. */

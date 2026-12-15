@@ -4,6 +4,7 @@ import type { Config } from './config';
 import { openDatabase } from './db/database';
 import { RowStore } from './db/row-store';
 import { LOCAL_USER_ID } from './ports';
+import { createCatalogue } from './settings/catalogue';
 import { settingsRoutes } from './settings/routes';
 import { SettingsStore } from './settings/store';
 import { createIndexer } from './vectors/indexer';
@@ -12,15 +13,22 @@ import { SqliteVectorIndex } from './vectors/vector-index';
 interface ComposeOptions {
     fetch?: typeof fetch;
     indexDelayMs?: number;
+    log?: (line: string) => void;
 }
 
 /** Wires the whole server; the caller starts and stops it. */
 export function compose(config: Config, options: ComposeOptions = {}) {
-    const { fetch = globalThis.fetch, indexDelayMs } = options;
+    const { fetch = globalThis.fetch, indexDelayMs, log } = options;
     const db = openDatabase(config.databasePath);
     const vectors = new SqliteVectorIndex(db);
     const settings = new SettingsStore(db, config.ai, () => indexer.reconfigure());
-    const ai = createAi({ settings: (userId) => settings.current(userId), fetch });
+    const catalogue = createCatalogue({ fetch });
+    const ai = createAi({
+        settings: (userId) => settings.current(userId),
+        fetch,
+        reasoningFor: catalogue.reasoningFor,
+        ...(log && { log }),
+    });
     const indexer = createIndexer({
         vectors,
         // One index serves everyone, so with several users its model needs a setting of its own.
@@ -34,7 +42,7 @@ export function compose(config: Config, options: ComposeOptions = {}) {
         store,
         vectors,
         ai,
-        settings: settingsRoutes({ settings, fetch }),
+        settings: settingsRoutes({ settings, catalogue, fetch }),
     });
     return { app, db, store, vectors, ai, indexer };
 }

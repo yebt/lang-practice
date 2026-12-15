@@ -1,10 +1,12 @@
-import type {
-    AiAction,
-    Coverage,
-    Difficulty,
-    GenerationKind,
-    ModelOption,
-    PartOfSpeech,
+import {
+    DIFFICULTIES,
+    type AiAction,
+    type Coverage,
+    type Difficulty,
+    type GenerationKind,
+    type LevelCoverage,
+    type ModelOption,
+    type PartOfSpeech,
 } from '@lp/contracts';
 import type { ModelKind } from './model-settings';
 
@@ -64,17 +66,30 @@ export const plural = (count: number, one: string, many: string): string =>
 
 export const list = new Intl.ListFormat('es', { type: 'conjunction' });
 
-export function coverageMessage({ levels, recommended }: Coverage): string {
-    if (!recommended) {
-        return 'Los tres niveles ya están cubiertos. Puedes generar más si quieres seguir.';
+export function levelNote({ ratio, isCovered, isApplicable }: LevelCoverage): string {
+    if (!isApplicable) return 'No aplica';
+    return isCovered ? 'Cubierto' : percent(ratio);
+}
+
+export function coverageMessage({ kind, levels, recommended }: Coverage): string {
+    const applicable = levels.filter((level) => level.isApplicable);
+    if (applicable.length === 0) {
+        return kind === 'words'
+            ? 'El plan de este tema no incluye palabras. Puedes generarlas de todos modos.'
+            : 'El plan de este tema no incluye ejercicios. Puedes generarlos de todos modos.';
     }
-    const next = {
-        easy: '¿Generamos casos fáciles?',
-        medium: '¿Generamos casos de nivel medio?',
-        hard: '¿Generamos casos difíciles?',
-    }[recommended];
-    const covered = levels.filter((level) => level.isCovered);
+    const next = recommended
+        ? {
+              easy: '¿Generamos casos fáciles?',
+              medium: '¿Generamos casos de nivel medio?',
+              hard: '¿Generamos casos difíciles?',
+          }[recommended]
+        : 'Puedes generar más si quieres seguir.';
+    const covered = applicable.filter((level) => level.isCovered);
     if (covered.length === 0) return `Todavía no hay ningún nivel cubierto. ${next}`;
+    if (covered.length === DIFFICULTIES.length) {
+        return `Los tres niveles ya están cubiertos. ${next}`;
+    }
     const names = list.format(
         covered.map(({ difficulty }, i) => {
             const name = DIFFICULTY_NAMES[difficulty];
@@ -82,6 +97,12 @@ export function coverageMessage({ levels, recommended }: Coverage): string {
         }),
     );
     return `${names} ya ${covered.length === 1 ? 'está cubierto' : 'están cubiertos'}. ${next}`;
+}
+
+/** Time passed as `1:05`: its width barely changes, so it does not push what is beside it. */
+export function clock(ms: number): string {
+    const seconds = Math.floor(ms / 1000);
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 const dollars = new Intl.NumberFormat('es', {

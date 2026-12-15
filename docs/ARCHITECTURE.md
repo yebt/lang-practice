@@ -59,12 +59,18 @@ summarize(k: Knowledge, now: number): { due: number; fresh: number; learned: num
 - **Other use**: a vocabulary answer that is not `correct` but exactly matches another sense of the prompt sets `otherUse`, with that sense's part of speech, or a null `label` when only the hint tells them apart. The app then points it out and asks again without storing a review.
 - **FSRS rating**: wrong → Again, almost → Hard, correct → Good, overridden → Good. Fuzz is off so replays are identical.
 - **Lesson mix**: overdue by lowest retrievability, then weak concepts and graph neighbours of recent failures, then new items; interleaved so the same entry or concept is not consecutive.
-- **Coverage**: per difficulty, `min(existing, target)` summed over concepts, divided by the target total. Covered at 0.9. `variations` counts only exercises with `isVariation`. A level without targets is covered; a topic without concepts has ratio 0.
+- **Coverage**: per difficulty, `min(existing, target)` summed over concepts, divided by the target total. Covered at 0.9. `variations` counts only exercises with `isVariation`. A level without targets counts as covered, so it is never recommended, and has `isApplicable: false`; a topic without concepts has ratio 0.
 
 ## Knowledge graph
 
 Nodes are topics, concepts, entries, senses and exercises. Structural edges are derived from row references; semantic ones (`synonym`, `confusable`, `prerequisite`…) are rows in `edges`. Traversal uses a recursive CTE.
 Vectors find what the graph does not link: a topic requested with other words, or generated content that repeats existing content.
+
+## AI requests
+
+- **Reasoning**: many models reason at length by default, which the learner spends waiting. Each request asks for the `low` effort, or the closest the model accepts according to OpenRouter's model list; not `none` when there is a choice, because a wrong exercise teaches something wrong. Without that list the request goes out as it is.
+- **Batches**: from 6 items on, words and exercises are written by two requests at once, each with its own half of the concepts because neither sees the other's output. A single concept stays in one request. If one fails, what the other wrote is used.
+- **Log**: every call prints one line with action, model, time, tokens and outcome. Never the key, the prompts or the learner's text.
 
 ## AI settings
 

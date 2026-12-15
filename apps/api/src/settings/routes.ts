@@ -12,17 +12,17 @@ import { AiError } from '../ai/errors';
 import { getJson } from '../ai/openrouter';
 import type { AppEnv } from '../user';
 import { parseInput, readJson } from '../validate';
-import { createCatalogue } from './catalogue';
+import type { Catalogue } from './catalogue';
 import type { CurrentSettings, SettingsStore } from './store';
 
 interface SettingsRoutesOptions {
     settings: SettingsStore;
+    catalogue: Catalogue;
     fetch: typeof fetch;
 }
 
 /** Mounted at /api/settings. */
-export function settingsRoutes({ settings, fetch }: SettingsRoutesOptions) {
-    const catalogue = createCatalogue({ fetch });
+export function settingsRoutes({ settings, catalogue, fetch }: SettingsRoutesOptions) {
     const view = (userId: string) => toResponse(settings.current(userId));
 
     return new Hono<AppEnv>()
