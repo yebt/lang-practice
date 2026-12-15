@@ -31,7 +31,7 @@
     onfocusout={notices.resume}
 >
     {#if shown}
-        <div class="notice">
+        <div class={['notice', { plain: !shown.action }]}>
             <p>{shown.message}</p>
             {#if shown.action}
                 <button onclick={act}>{shown.action.label}</button>
@@ -61,6 +61,13 @@
         border-radius: var(--radius);
         background: var(--text);
         color: var(--paper);
+        pointer-events: auto;
+    }
+    /* It may appear right over the button just pressed, which must stay usable. */
+    .plain {
+        pointer-events: none;
+    }
+    .plain button {
         pointer-events: auto;
     }
     p {

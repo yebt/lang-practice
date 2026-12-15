@@ -81,6 +81,7 @@
             return;
         }
         // Ready for the next word; the topic stays because words are usually added in groups.
+        enriching?.abort();
         hasTriedToSave = false;
         errors = {};
         enrichError = null;

@@ -1,10 +1,12 @@
 import { liveQuery, type Subscription } from 'dexie';
-import { emptyChanges, TABLES, type Changes } from '@lp/contracts';
+import { emptyChanges, TABLES, type Changes, type TableName } from '@lp/contracts';
 import type { Knowledge } from '@lp/engine';
 import { db, dexieStore } from '../storage/database';
 import { writeLocal } from '../storage/row-store';
 
-const live = (row: { deletedAt: number | null }): boolean => row.deletedAt === null;
+/** Filtered here: a Dexie filter walks a cursor row by row, which takes seconds on long histories. */
+const readLive = async (table: TableName) =>
+    (await db.rows(table).toArray()).filter((row) => row.deletedAt === null);
 
 /** Mirror of IndexedDB in memory. Dexie also reports writes made by other tabs and by sync. */
 class KnowledgeState {
@@ -23,7 +25,7 @@ class KnowledgeState {
             this.isBroken = true;
         };
         this.subscriptions = TABLES.map((table) =>
-            liveQuery(() => db.table(table).filter(live).toArray()).subscribe({
+            liveQuery(() => readLive(table)).subscribe({
                 next: (rows) => {
                     this.current = { ...this.current, [table]: rows };
                     loaded.add(table);
@@ -56,7 +58,7 @@ export const knowledge = new KnowledgeState();
 
 /** Straight from disk, for flows that must see a write made a moment ago. */
 export async function loadKnowledge(): Promise<Knowledge> {
-    const rows = await Promise.all(TABLES.map((table) => db.table(table).filter(live).toArray()));
+    const rows = await Promise.all(TABLES.map(readLive));
     return Object.fromEntries(TABLES.map((table, i) => [table, rows[i]])) as unknown as Knowledge;
 }
 

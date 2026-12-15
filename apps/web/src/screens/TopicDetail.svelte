@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy } from 'svelte';
-    import type { Difficulty, GenerationKind } from '@lp/contracts';
+    import { DIFFICULTIES, type Difficulty, type GenerationKind } from '@lp/contracts';
     import { computeCoverage, conceptMastery } from '@lp/engine';
     import AiButton from '../components/AiButton.svelte';
     import CoverageStrip from '../components/CoverageStrip.svelte';
@@ -33,9 +33,16 @@
     const wordCount = $derived(k.senses.filter((row) => row.topicIds.includes(topicId)).length);
     const concepts = $derived.by(() => {
         const mastery = conceptMastery(k);
-        return k.concepts
-            .filter((concept) => concept.topicId === topicId)
-            .map((concept) => ({ concept, mastery: mastery.get(concept.id) ?? 0 }));
+        return (
+            k.concepts
+                .filter((concept) => concept.topicId === topicId)
+                // Storage returns them by id, which is random.
+                .sort(
+                    (a, b) =>
+                        DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty),
+                )
+                .map((concept) => ({ concept, mastery: mastery.get(concept.id) ?? 0 }))
+        );
     });
     const openLessons = $derived(
         k.lessons
@@ -250,5 +257,6 @@
     .concept .note {
         font-variant-numeric: tabular-nums;
         line-height: 1.7;
+        white-space: nowrap;
     }
 </style>
