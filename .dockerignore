@@ -1,0 +1,12 @@
+# Only what the image needs: secrets and local data can never slip in.
+*
+!package.json
+!bun.lock
+!tsconfig.base.json
+!packages
+!apps
+**/node_modules
+**/dist
+**/data
+**/.env*
+**/test

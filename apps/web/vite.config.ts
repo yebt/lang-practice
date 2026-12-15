@@ -14,6 +14,8 @@ export default defineConfig({
         VitePWA({
             registerType: 'prompt',
             injectRegister: false,
+            // Behind a proxy with basic auth, browsers fetch the manifest without the password.
+            useCredentials: true,
             workbox: {
                 // Only the app shell. Data lives in IndexedDB, so /api is never cached.
                 globPatterns: ['**/*.{js,css,html,svg,png}'],

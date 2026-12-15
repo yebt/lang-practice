@@ -40,7 +40,7 @@ Todas las variables son opcionales.
 | `OPENROUTER_API_KEY` | vacío | Clave inicial, si no hay una guardada en Ajustes |
 | `OPENROUTER_MODEL` | `anthropic/claude-haiku-5.5` | Modelo inicial, hasta que elijas otro en Ajustes |
 | `OPENROUTER_EMBEDDING_MODEL` | `baai/bge-m3` | Modelo inicial de búsqueda por significado |
-| `HOST` / `PORT` | `127.0.0.1` / `3000` | Todavía no hay login: no expongas la API fuera de una red de confianza |
+| `HOST` / `PORT` | `127.0.0.1` / `3000` | Todavía no hay login: fuera de una red de confianza, pon una contraseña delante (ver [Desplegar en Dokploy](#desplegar-en-dokploy)) |
 | `DATABASE_PATH` | `./data/language-practice.db` | Relativa a la raíz del repositorio |
 | `ALLOWED_ORIGINS` | `http://localhost:5173` | Orígenes extra separados por comas; definirla reemplaza el valor por defecto |
 
@@ -74,6 +74,22 @@ bun run format:check
 ## Copia de seguridad
 
 Los datos están en `data/`. Detén la API y copia la carpeta completa. Si guardaste la clave en Ajustes, la copia la incluye: no la compartas. Si se pierde, la API se reconstruye desde cualquier navegador que conserve su copia local.
+
+## Desplegar en Dokploy
+
+La app no tiene login: sin la contraseña del paso 4, cualquiera con la dirección puede ver y borrar tus datos, y gastar el saldo de tu clave. Haz los pasos en orden y deja el dominio para el final.
+
+1. Crea una **Application** conectada al repositorio. En el tipo de build elige **Dockerfile**, con ruta `Dockerfile` y contexto `.`.
+2. En **Environment**, define `ALLOWED_ORIGINS=https://tu-dominio`. Sin ella, el servidor responde «Host no permitido». No cambies `HOST`, `PORT` ni `DATABASE_PATH`: la imagen ya los trae.
+3. En **Advanced → Volumes/Mounts**, añade un **Volume Mount** con ruta `/data`. Sin él, cada despliegue empieza con la base vacía.
+4. En **Advanced → Security**, añade un usuario y una contraseña larga.
+5. Despliega.
+6. En **Domains**, añade tu dominio con puerto `3000`, **HTTPS** activado y certificado **Let's Encrypt**. El modo sin conexión y la instalación en el teléfono necesitan HTTPS.
+7. Abre el dominio en una ventana privada: debe pedir la contraseña antes de mostrar nada. Después pega tu clave de OpenRouter en **Ajustes**.
+
+Mantén una sola réplica y el orden de actualización por defecto, que detiene el contenedor viejo antes de iniciar el nuevo: SQLite no admite dos servidores sobre el mismo archivo con seguridad. Para las copias, **Volume Backups** guarda el volumen en S3; activa **Turn off Container** y trata la copia como secreta, porque incluye la clave guardada en Ajustes.
+
+Los datos locales se guardan por dirección, así que el dominio empieza vacío. Para llevar los tuyos, restaura una copia de `data/` en el volumen antes de abrir la app.
 
 ## Teléfono
 
