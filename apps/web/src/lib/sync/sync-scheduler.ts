@@ -1,7 +1,5 @@
-export interface Timers {
-    set(run: () => void, ms: number): number;
-    clear(id: number): void;
-}
+import { browserTimers, type Timers } from '../timers';
+
 export interface SyncScheduler {
     /** Never rejects: failures are retried later. */
     now(): Promise<void>;
@@ -12,11 +10,6 @@ export interface SyncScheduler {
 const DEBOUNCE_MS = 1_500;
 const FIRST_RETRY_MS = 5_000;
 const MAX_RETRY_MS = 5 * 60_000;
-
-const browserTimers: Timers = {
-    set: (run, ms) => window.setTimeout(run, ms),
-    clear: (id) => window.clearTimeout(id),
-};
 
 export function createSyncScheduler(
     sync: () => Promise<void>,

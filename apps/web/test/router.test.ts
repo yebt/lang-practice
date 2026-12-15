@@ -17,6 +17,7 @@ test('reads screen, id and query from the hash', () => {
     });
     expect(parseRoute('#/temas/t1?tipo=nope')).toMatchObject({ kind: 'lesson' });
     expect(parseRoute('#/errores')).toEqual({ screen: 'mistakes' });
+    expect(parseRoute('#/ajustes')).toEqual({ screen: 'settings' });
 });
 
 test('an unknown or malformed address falls back to home', () => {
