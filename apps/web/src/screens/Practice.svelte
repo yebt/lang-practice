@@ -2,15 +2,17 @@
     import { flushSync, onMount } from 'svelte';
     import { newId, type Lesson, type Review } from '@lp/contracts';
     import { buildQuestion, grade, type Knowledge, type Question } from '@lp/engine';
+    import ExpectedAnswers from '../components/ExpectedAnswers.svelte';
     import ExplanationNote from '../components/ExplanationNote.svelte';
     import FieldError from '../components/FieldError.svelte';
     import Icon from '../components/Icon.svelte';
     import LessonSummary from '../components/LessonSummary.svelte';
+    import { lessonSource } from '../lib/lessons';
+    import { overrideReview } from '../lib/mistakes';
     import { lessonResult, nextStep, type Step } from '../lib/practice-session';
     import { questionLanguages } from '../lib/question-language';
     import { href } from '../lib/route';
-    import { knowledge, loadKnowledge } from '../lib/state/knowledge.svelte';
-    import { db } from '../lib/storage/database';
+    import { knowledge } from '../lib/state/knowledge.svelte';
 
     let { lessonId }: { lessonId: string } = $props();
 
@@ -41,13 +43,6 @@
             ? questionLanguages(question, snapshot)
             : { prompt: null, answer: null },
     );
-    const others = $derived.by(() => {
-        const given = review;
-        if (!given) return [];
-        return given.verdict === 'correct'
-            ? given.expected.filter((text) => text !== given.answer)
-            : given.expected;
-    });
     const verdict = $derived.by(() => {
         if (!review) return null;
         if (review.isOverridden)
@@ -66,8 +61,8 @@
     });
 
     async function load() {
-        const [stored, k] = await Promise.all([db.rows('lessons').get(lessonId), loadKnowledge()]);
-        if (stored && stored.deletedAt === null) lesson = stored;
+        const k = await lessonSource.open(lessonId);
+        lesson = k.lessons.find((row) => row.id === lessonId) ?? null;
         snapshot = k;
         reviews = k.reviews.filter((row) => row.lessonId === lessonId);
         if (items.length === 0) phase = 'missing';
@@ -135,7 +130,7 @@
     }
 
     function accept(target: Review) {
-        const accepted = { ...target, isOverridden: true };
+        const accepted = overrideReview(target);
         if (review?.id === target.id) review = accepted;
         reviews = reviews.map((row) => (row.id === target.id ? accepted : row));
         void persist(() => knowledge.save({ reviews: [accepted] }));
@@ -310,20 +305,7 @@
                                     sin responder
                                 {/if}
                             </p>
-                            {#if others.length > 0}
-                                <p>
-                                    <span class="label">
-                                        {review.verdict === 'correct'
-                                            ? 'También vale:'
-                                            : others.length > 1
-                                              ? 'Respuestas correctas:'
-                                              : 'Respuesta correcta:'}
-                                    </span>
-                                    <span class="expected" lang={languages.answer}>
-                                        {others.join(', ')}
-                                    </span>
-                                </p>
-                            {/if}
+                            <ExpectedAnswers {review} lang={languages.answer} />
                         </div>
                     </div>
                 {/if}
@@ -350,7 +332,8 @@
                                 Mi respuesta era correcta
                             </button>
                         {/if}
-                        <ExplanationNote review={given} onaccept={() => accept(given)} />
+                        <!-- The button above already accepts it. -->
+                        <ExplanationNote review={given} />
                     {/if}
                 </div>
             {/if}
@@ -475,13 +458,9 @@
         font-size: var(--size-l);
         font-weight: 700;
     }
-    .said,
-    .expected {
+    .said {
         color: var(--text);
         font-size: var(--size-l);
-    }
-    .expected {
-        font-weight: 700;
     }
     .good {
         background: var(--good-bg);

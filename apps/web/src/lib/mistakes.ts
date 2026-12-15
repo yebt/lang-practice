@@ -1,4 +1,4 @@
-import type { Review } from '@lp/contracts';
+import type { Explanation, Review } from '@lp/contracts';
 import { itemKey } from '@lp/engine';
 
 export interface MistakeGroup {
@@ -11,6 +11,22 @@ export interface MistakeGroup {
 
 export const isMistake = (review: Review): boolean =>
     review.verdict === 'wrong' && !review.isOverridden;
+
+/** The learner disputes the verdict: it counts as correct from now on. */
+export const overrideReview = (review: Review): Review => ({ ...review, isOverridden: true });
+
+/**
+ * An explanation already read for an older failure is still the useful one, unless it says that
+ * the older answer was valid: that does not apply to the one on screen.
+ */
+export function reviewToExplain({ answers }: MistakeGroup, explanations: Explanation[]): Review {
+    const byReview = new Map(explanations.map((row) => [row.reviewId, row]));
+    const isUseful = (review: Review) =>
+        review === answers[0]
+            ? byReview.has(review.id)
+            : byReview.get(review.id)?.isAnswerAcceptable === false;
+    return answers.find(isUseful) ?? answers[0];
+}
 
 /** Still-failing items first, then the most recent. */
 export function groupMistakes(reviews: Review[]): MistakeGroup[] {

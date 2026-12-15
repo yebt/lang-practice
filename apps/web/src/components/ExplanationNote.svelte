@@ -37,7 +37,7 @@
                 <p>La IA considera válida tu respuesta.</p>
                 {#if onaccept}
                     <button class="button" type="button" onclick={onaccept}>
-                        Contarla como correcta
+                        Mi respuesta era correcta
                     </button>
                 {/if}
             {/if}

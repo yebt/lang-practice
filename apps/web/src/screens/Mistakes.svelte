@@ -1,9 +1,15 @@
 <script lang="ts">
+    import type { Review } from '@lp/contracts';
     import ExplanationNote from '../components/ExplanationNote.svelte';
     import FieldError from '../components/FieldError.svelte';
     import ReviewAnswer from '../components/ReviewAnswer.svelte';
     import { startLesson } from '../lib/lessons';
-    import { groupMistakes, type MistakeGroup } from '../lib/mistakes';
+    import {
+        groupMistakes,
+        overrideReview,
+        reviewToExplain,
+        type MistakeGroup,
+    } from '../lib/mistakes';
     import { href } from '../lib/route';
     import { knowledge } from '../lib/state/knowledge.svelte';
 
@@ -14,11 +20,19 @@
     const groups = $derived(groupMistakes(knowledge.current.reviews));
     const pending = $derived(groups.filter((group) => !group.isRecovered));
     const recovered = $derived(groups.filter((group) => group.isRecovered));
-    const explained = $derived(new Set(knowledge.current.explanations.map((row) => row.reviewId)));
+    let acceptError = $state<string | null>(null);
+    let heading = $state<HTMLElement>();
 
-    /** An explanation already read for an older failure is still the useful one. */
-    const reviewToExplain = ({ answers }: MistakeGroup) =>
-        answers.find((review) => explained.has(review.id)) ?? answers[0];
+    async function accept(review: Review) {
+        acceptError = null;
+        try {
+            await knowledge.save({ reviews: [overrideReview(review)] });
+            // The button goes away with its mistake.
+            heading?.focus({ preventScroll: true });
+        } catch {
+            acceptError = review.id;
+        }
+    }
 
     async function practise() {
         hasNothingLeft = !(await startLesson('mistakes', 'Errores'));
@@ -28,6 +42,7 @@
 {#snippet list(items: MistakeGroup[])}
     <ul class="rows">
         {#each items as group (group.key)}
+            {@const explained = reviewToExplain(group, knowledge.current.explanations)}
             <li class="in-margin">
                 <span class="times">
                     {#if group.answers.length > 1}
@@ -37,7 +52,14 @@
                 </span>
                 <div class="item">
                     <ReviewAnswer review={group.answers[0]} />
-                    <ExplanationNote review={reviewToExplain(group)} isCollapsed />
+                    <ExplanationNote
+                        review={explained}
+                        onaccept={() => accept(explained)}
+                        isCollapsed
+                    />
+                    {#if acceptError === explained.id}
+                        <FieldError message="No se pudo guardar en este dispositivo." />
+                    {/if}
                 </div>
             </li>
         {/each}
@@ -46,7 +68,7 @@
 
 <div class="page">
     <div class="title">
-        <h1 tabindex="-1">Errores</h1>
+        <h1 tabindex="-1" bind:this={heading}>Errores</h1>
         {#if pending.length > 0}
             <button class="button primary" onclick={practise}>Practicar errores</button>
         {/if}

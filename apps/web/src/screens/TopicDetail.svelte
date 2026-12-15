@@ -1,12 +1,13 @@
 <script lang="ts">
     import { onDestroy } from 'svelte';
-    import { DIFFICULTIES, type Difficulty, type GenerationKind } from '@lp/contracts';
+    import type { Difficulty, GenerationKind } from '@lp/contracts';
     import { computeCoverage, conceptMastery } from '@lp/engine';
     import AiButton from '../components/AiButton.svelte';
     import CoverageStrip from '../components/CoverageStrip.svelte';
     import FieldError from '../components/FieldError.svelte';
     import Icon from '../components/Icon.svelte';
     import KindChoice from '../components/KindChoice.svelte';
+    import { orderConcepts } from '../lib/concepts';
     import { errorMessage } from '../lib/api';
     import { coverageMessage, compactPercent, DIFFICULTY_NAMES, plural } from '../lib/labels';
     import { startLesson } from '../lib/lessons';
@@ -33,15 +34,8 @@
     const wordCount = $derived(k.senses.filter((row) => row.topicIds.includes(topicId)).length);
     const concepts = $derived.by(() => {
         const mastery = conceptMastery(k);
-        return (
-            k.concepts
-                .filter((concept) => concept.topicId === topicId)
-                // Storage returns them by id, which is random.
-                .sort(
-                    (a, b) =>
-                        DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty),
-                )
-                .map((concept) => ({ concept, mastery: mastery.get(concept.id) ?? 0 }))
+        return orderConcepts(k.concepts.filter((concept) => concept.topicId === topicId)).map(
+            (concept) => ({ concept, mastery: mastery.get(concept.id) ?? 0 }),
         );
     });
     const openLessons = $derived(
