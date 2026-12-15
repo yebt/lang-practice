@@ -7,8 +7,8 @@
 
 ## Tasks
 - [x] S1 Contracts and architecture section (inline)
-- [ ] S2 API: settings store, key check, model search, live reconfiguration, model per action (delegated, test-first)
-- [ ] S3 Web: Ajustes screen (delegated)
+- [x] S2 API: settings store, key check, model search, live reconfiguration, model per action (delegated, test-first)
+- [x] S3 Web: Ajustes screen (delegated)
 - [ ] S4 Merge with the MVP branch and browser E2E (parent)
 
 ## Acceptance
@@ -19,3 +19,5 @@
 5. Offline, the screen says that it needs the server; practice is unaffected.
 
 ## Progress and evidence
+- S2: 53e800c (delegated). `bun test apps/api` 235 pass; public catalogue and invalid key checked on the real server; a valid key only against a fake.
+- S3: 969834f (delegated). Web tests 61 pass, svelte-check clean; browser scenarios passed with mocked settings responses.
