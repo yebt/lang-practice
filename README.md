@@ -16,7 +16,13 @@ Para desarrollar, `bun run dev` levanta la API (3000) y la web con recarga en ht
 
 ## Activar la IA
 
-Copia `.env.example` como `.env`, agrega tu `OPENROUTER_API_KEY` y reinicia la API. La clave solo vive en el servidor.
+En **Ajustes**:
+
+1. Pega tu [clave de OpenRouter](https://openrouter.ai/keys). Se comprueba antes de guardarse y se aplica sin reiniciar.
+2. Busca modelos y añádelos a tus opciones.
+3. Elige el modelo general y, si quieres, uno distinto para cada acción: completar palabras, preparar temas, generar palabras, lecciones o variaciones, y explicar errores.
+
+La clave se guarda solo en el servidor, sin cifrar, en un archivo que solo tu usuario puede leer. También puedes definirla en un archivo `.env` (copia `.env.example`); la de Ajustes tiene prioridad.
 
 | | Sin clave o sin conexión | Con IA |
 |---|---|---|
@@ -31,9 +37,9 @@ Todas las variables son opcionales.
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
-| `OPENROUTER_API_KEY` | vacío | Activa la IA |
-| `OPENROUTER_MODEL` | `anthropic/claude-haiku-5.5` | Debe admitir `structured_outputs` |
-| `OPENROUTER_EMBEDDING_MODEL` | `baai/bge-m3` | Al cambiarlo se recalculan los vectores |
+| `OPENROUTER_API_KEY` | vacío | Clave inicial, si no hay una guardada en Ajustes |
+| `OPENROUTER_MODEL` | `anthropic/claude-haiku-5.5` | Modelo inicial, hasta que elijas otro en Ajustes |
+| `OPENROUTER_EMBEDDING_MODEL` | `baai/bge-m3` | Modelo inicial de búsqueda por significado |
 | `HOST` / `PORT` | `127.0.0.1` / `3000` | Todavía no hay login: no expongas la API fuera de una red de confianza |
 | `DATABASE_PATH` | `./data/language-practice.db` | Relativa a la raíz del repositorio |
 | `ALLOWED_ORIGINS` | `http://localhost:5173` | Orígenes extra separados por comas; definirla reemplaza el valor por defecto |
@@ -67,7 +73,7 @@ bun run format:check
 
 ## Copia de seguridad
 
-Los datos están en `data/`. Detén la API y copia la carpeta completa. Si se pierde, la API se reconstruye desde cualquier navegador que conserve su copia local.
+Los datos están en `data/`. Detén la API y copia la carpeta completa. Si guardaste la clave en Ajustes, la copia la incluye: no la compartas. Si se pierde, la API se reconstruye desde cualquier navegador que conserve su copia local.
 
 ## Teléfono
 
