@@ -51,15 +51,30 @@ test('a late answer to an older search is discarded', async () => {
     expect(view()).toMatchObject({ models: [{ id: 'new' }] });
 });
 
-test('emptying the box cancels the search', async () => {
+test('an empty box searches too, and the previous results stay until the answer', async () => {
     const { search, calls, timers, view } = setup();
+    search.now('');
+    expect(calls.map((call) => call.query)).toEqual(['']);
+    calls[0]!.answer([modelOption('newest')]);
+    await Bun.sleep(0);
     search.type('haiku');
     await timers.advance(300);
     search.type('  ');
-    calls[0]!.fail();
+    expect(calls[1]!.signal.aborted).toBe(true);
+    expect(view()).toEqual({ status: 'loading', models: [modelOption('newest')] });
+    await timers.advance(300);
+    expect(calls.map((call) => call.query)).toEqual(['', 'haiku', '']);
+});
+
+test('stopping discards the search on its way', async () => {
+    const { search, calls, timers, view } = setup();
+    search.now('haiku');
+    search.type('gemini');
+    search.stop();
     await timers.advance(300);
     expect(calls).toHaveLength(1);
-    expect(view()).toEqual({ status: 'idle' });
+    expect(calls[0]!.signal.aborted).toBe(true);
+    expect(view().status).toBe('loading');
 });
 
 test('Enter searches at once, and again after a failure', async () => {

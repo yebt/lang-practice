@@ -90,6 +90,7 @@ const dollars = new Intl.NumberFormat('es', {
     maximumFractionDigits: 4,
 });
 const integer = new Intl.NumberFormat('es');
+const compact = new Intl.NumberFormat('es', { notation: 'compact', maximumSignificantDigits: 3 });
 
 function price(amount: number | null): string {
     if (amount === null) return 'sin precio fijo';
@@ -97,15 +98,36 @@ function price(amount: number | null): string {
 }
 const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** An embedding model only charges for what it reads. */
+const outputPriceOf = (kind: ModelKind, model: ModelOption): number | null =>
+    kind === 'embedding' ? model.inputPrice : model.outputPrice;
+
+export const isFree = (kind: ModelKind, model: ModelOption): boolean =>
+    model.inputPrice === 0 && outputPriceOf(kind, model) === 0;
+
+/** One price when there is only one thing to say, otherwise what it charges for each direction. */
+function prices(kind: ModelKind, model: ModelOption): [string] | [string, string] {
+    const input = price(model.inputPrice);
+    const output = price(outputPriceOf(kind, model));
+    const isSingle = kind === 'embedding' || (input === output && !model.inputPrice);
+    return isSingle ? [capitalize(input)] : [input, output];
+}
+
 /** One line for the price and another for the context, when it is known. */
 export function modelDetails(kind: ModelKind, model: ModelOption): string[] {
-    const input = price(model.inputPrice);
-    const output = price(model.outputPrice);
-    const isSingle = kind === 'embedding' || (input === output && !model.inputPrice);
-    const cost = isSingle ? capitalize(input) : `Entrada ${input}, salida ${output}`;
-    const hasPrice = Boolean(model.inputPrice || (!isSingle && model.outputPrice));
+    const [input, output] = prices(kind, model);
+    const cost = output ? `Entrada ${input}, salida ${output}` : input;
+    const hasPrice = Boolean(model.inputPrice || outputPriceOf(kind, model));
     const lines = [hasPrice ? `${cost} por millón de tokens` : cost];
     if (model.contextLength)
         lines.push(`Contexto de ${integer.format(model.contextLength)} tokens`);
     return lines;
+}
+
+/** The same in a few words, for lists that say once that prices are per million tokens. */
+export function modelFacts(kind: ModelKind, model: ModelOption): string[] {
+    const [input, output] = prices(kind, model);
+    const facts = output ? [`Entrada ${input}`, `Salida ${output}`] : [input];
+    if (model.contextLength) facts.push(`Contexto ${compact.format(model.contextLength)}`);
+    return facts;
 }

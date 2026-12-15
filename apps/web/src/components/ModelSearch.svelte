@@ -5,24 +5,22 @@
     import { createModelSearch, type SearchView } from '../lib/model-search';
     import { addOption, MAX_OPTIONS, optionsOf, type ModelKind } from '../lib/model-settings';
     import { settings } from '../lib/state/settings.svelte';
+    import Combobox from './Combobox.svelte';
     import FieldError from './FieldError.svelte';
-    import ModelDetails from './ModelDetails.svelte';
+    import Icon from './Icon.svelte';
+    import ModelChoice from './ModelChoice.svelte';
+    import Spinner from './Spinner.svelte';
 
     let { kind, example }: { kind: ModelKind; example: string } = $props();
 
-    const PAGE_SIZE = 6;
     const uid = $props.id();
     let query = $state('');
-    let limit = $state(PAGE_SIZE);
     let view = $state.raw<SearchView>({ status: 'idle' });
 
     const search = createModelSearch(
         // `kind` is fixed for each search box.
         async (q, signal) => (await api.searchModels({ kind, q }, signal)).models,
-        (next) => {
-            view = next;
-            if (next.status === 'found') limit = PAGE_SIZE;
-        },
+        (next) => (view = next),
     );
     onDestroy(search.stop);
 
@@ -32,101 +30,117 @@
     const models = $derived(
         view.status === 'loading' || view.status === 'found' ? view.models : [],
     );
+    const limitMessage = $derived(
+        isFull && models.length > 0
+            ? `Ya tienes ${MAX_OPTIONS[kind]} modelos. Quita alguno para añadir otro.`
+            : '',
+    );
     const summary = $derived.by(() => {
         if (view.status === 'loading') return 'Buscando modelos';
         if (view.status !== 'found') return '';
-        return models.length === 0
-            ? 'Ningún modelo coincide. Prueba con otro nombre.'
-            : plural(models.length, 'modelo encontrado', 'modelos encontrados');
+        if (models.length === 0) return 'Ningún modelo coincide. Prueba con otro nombre.';
+        return query.trim()
+            ? plural(models.length, 'modelo encontrado', 'modelos encontrados')
+            : plural(models.length, 'modelo reciente', 'modelos recientes');
     });
+    const announcement = $derived(
+        view.status === 'failed'
+            ? errorMessage(view.error)
+            : [summary, limitMessage].filter(Boolean).join('. '),
+    );
+
+    function retry() {
+        // The button is about to disappear, and the focus with it.
+        document.getElementById(uid)?.focus();
+        search.now(query);
+    }
 </script>
 
-<form
-    class="block"
-    role="search"
-    novalidate
-    onsubmit={(event) => {
-        event.preventDefault();
-        search.now(query);
-    }}
->
+<div class="block" role="search">
     <div class="field">
-        <label for="{uid}-query">Buscar un modelo para añadir</label>
-        <input
-            id="{uid}-query"
-            type="search"
-            maxlength="100"
+        <label for={uid}>Buscar un modelo para añadir</label>
+        <Combobox
+            id={uid}
+            describedBy="{uid}-help"
             enterkeyhint="search"
-            autocomplete="off"
-            autocapitalize="off"
-            autocorrect="off"
-            spellcheck="false"
-            bind:value={query}
-            oninput={() => search.type(query)}
-            aria-describedby="{uid}-help"
-        />
+            listLabel="Resultados de la búsqueda"
+            options={models}
+            bind:query
+            isSelected={(id) => addedIds.has(id)}
+            isDisabled={(id) => isFull || addedIds.has(id)}
+            {announcement}
+            onopen={() => {
+                if (view.status === 'idle' || view.status === 'failed') search.now(query);
+            }}
+            ontype={() => search.type(query)}
+            onenter={() => search.now(query)}
+            onchoose={(model) => settings.editModels(addOption(kind, model))}
+        >
+            {#snippet header()}
+                {#if view.status === 'failed'}
+                    <div class="failure">
+                        <FieldError message={errorMessage(view.error)} />
+                        <button class="button" type="button" onclick={retry}>
+                            Buscar de nuevo
+                        </button>
+                    </div>
+                {:else}
+                    <p class="note summary">
+                        <span class="count">
+                            {#if view.status === 'loading'}<Spinner />{/if}
+                            {summary}
+                        </span>
+                        {#if view.status === 'found' && models.length > 0}
+                            <span>Precios por millón de tokens</span>
+                        {/if}
+                    </p>
+                    <FieldError message={limitMessage} />
+                {/if}
+            {/snippet}
+            {#snippet option(model, isAdded)}
+                <ModelChoice {kind} {model} {query}>
+                    {#if isAdded}
+                        <span class="added"><Icon name="check" size={18} /> Añadido</span>
+                    {:else if !isFull}
+                        <span class="add"><Icon name="plus" /></span>
+                    {/if}
+                </ModelChoice>
+            {/snippet}
+        </Combobox>
         <p class="note" id="{uid}-help">Por ejemplo: {example}.</p>
     </div>
-    <div role="status">
-        {#if summary}<p class="note">{summary}</p>{/if}
-        {#if view.status === 'failed'}
-            <FieldError message={errorMessage(view.error)} />
-        {:else if isFull && models.length > 0}
-            <FieldError
-                message="Ya tienes {MAX_OPTIONS[kind]} modelos. Quita alguno para añadir otro."
-            />
-        {/if}
-    </div>
-    {#if view.status === 'failed'}
-        <button class="button">Buscar de nuevo</button>
-    {/if}
-</form>
-
-{#if models.length > 0}
-    <ul class="rows" aria-label="Resultados de la búsqueda">
-        {#each models.slice(0, limit) as model (model.id)}
-            {@const isAdded = addedIds.has(model.id)}
-            <li class="block">
-                <ModelDetails {kind} {model} />
-                <!-- It stays enabled for focus once added, so the keyboard keeps its place. -->
-                <button
-                    class={['button', { added: isAdded }]}
-                    type="button"
-                    aria-label="{isAdded ? 'Añadido' : 'Añadir'}: {model.name}"
-                    aria-disabled={isAdded || isFull}
-                    onclick={() => settings.editModels(addOption(kind, model))}
-                >
-                    {isAdded ? 'Añadido' : 'Añadir'}
-                </button>
-            </li>
-        {/each}
-    </ul>
-    {#if models.length > limit}
-        <div class="block">
-            <button class="button" type="button" onclick={() => (limit = models.length)}>
-                Mostrar {models.length - limit} más
-            </button>
-        </div>
-    {/if}
-{/if}
+</div>
 
 <style>
-    form {
-        gap: 0.625rem;
+    .failure {
+        display: grid;
+        justify-items: start;
+        gap: 0.5rem;
+        padding-block: 0.25rem;
     }
-    li {
-        grid-template-columns: minmax(0, 1fr) auto;
+    .summary {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        column-gap: 1rem;
+        max-width: none;
+    }
+    .count {
+        display: flex;
         align-items: center;
-        gap: 0.75rem;
-        padding-block: 0.75rem;
+        gap: 0.5rem;
     }
-    li .button {
-        min-width: 5.75rem;
+    .add,
+    .added {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        color: var(--ink);
     }
     .added {
-        border-color: transparent;
-        background: none;
-        color: var(--text-soft);
-        cursor: default;
+        color: var(--good);
+        font-size: var(--size-s);
+        font-weight: 600;
     }
 </style>

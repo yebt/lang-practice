@@ -10,6 +10,7 @@ export type SearchView =
 
 const DEBOUNCE_MS = 300;
 
+/** An empty query is a search too: the server answers it with the newest models. */
 export function createModelSearch(
     search: (query: string, signal: AbortSignal) => Promise<ModelOption[]>,
     onchange: (view: SearchView) => void,
@@ -26,12 +27,9 @@ export function createModelSearch(
         request = null;
     }
 
-    function prepare(text: string): string {
+    function prepare() {
         stop();
-        const query = text.trim();
-        if (!query) models = [];
-        onchange(query ? { status: 'loading', models } : { status: 'idle' });
-        return query;
+        onchange({ status: 'loading', models });
     }
 
     async function run(query: string) {
@@ -51,13 +49,13 @@ export function createModelSearch(
 
     return {
         type(text: string) {
-            const query = prepare(text);
-            if (query) timer = timers.set(() => void run(query), DEBOUNCE_MS);
+            prepare();
+            timer = timers.set(() => void run(text.trim()), DEBOUNCE_MS);
         },
-        /** Without waiting: Enter or a retry. */
+        /** Without waiting: opening the box, Enter or a retry. */
         now(text: string) {
-            const query = prepare(text);
-            if (query) void run(query);
+            prepare();
+            void run(text.trim());
         },
         stop,
     };

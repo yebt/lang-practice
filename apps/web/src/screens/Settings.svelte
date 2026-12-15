@@ -70,6 +70,7 @@
         <section class="block">
             <h2>Qué modelo usa cada acción</h2>
             <ModelSelect
+                kind="chat"
                 label="Modelo general"
                 options={models.chatOptions}
                 value={models.defaultModel}
@@ -78,6 +79,7 @@
             <div class="per-action">
                 {#each AI_ACTIONS as action (action)}
                     <ModelSelect
+                        kind="chat"
                         label={AI_ACTION_NAMES[action]}
                         options={models.chatOptions}
                         value={models.actionModels[action]}
@@ -97,6 +99,7 @@
                     contenido.
                 </p>
                 <ModelSelect
+                    kind="embedding"
                     label="Modelo de búsqueda"
                     options={models.embeddingOptions}
                     value={models.embeddingModel}

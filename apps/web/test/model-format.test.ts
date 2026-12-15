@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { modelDetails } from '../src/lib/labels';
+import { isFree, modelDetails, modelFacts } from '../src/lib/labels';
 import { modelOption } from './fixtures';
 
 /** Intl separates the amount and the currency with a no-break space. */
@@ -29,4 +29,27 @@ test('an embedding model only charges for what it reads', () => {
         '0,02 US$ por millón de tokens',
         'Contexto de 8192 tokens',
     ]);
+});
+
+test('the short version leaves the unit out and shortens the context', () => {
+    const facts = (...args: Parameters<typeof modelFacts>) =>
+        modelFacts(...args).map((fact) => fact.replaceAll('\u00a0', ' '));
+    const model = { ...modelOption('a'), inputPrice: 0.075, outputPrice: 4, contextLength: 200000 };
+    expect(facts('chat', model)).toEqual([
+        'Entrada 0,075 US$',
+        'Salida 4,00 US$',
+        'Contexto 200 mil',
+    ]);
+    expect(facts('embedding', model)).toEqual(['0,075 US$', 'Contexto 200 mil']);
+    const unknown = { ...model, inputPrice: null, outputPrice: null, contextLength: null };
+    expect(facts('chat', unknown)).toEqual(['Sin precio fijo']);
+    expect(facts('chat', { ...unknown, inputPrice: 0, outputPrice: 0 })).toEqual(['Gratis']);
+});
+
+test('a model is free only when nothing it does costs money', () => {
+    const model = { ...modelOption('a'), inputPrice: 0, outputPrice: 4 };
+    expect(isFree('chat', model)).toBe(false);
+    expect(isFree('embedding', model)).toBe(true);
+    expect(isFree('chat', { ...model, outputPrice: 0 })).toBe(true);
+    expect(isFree('chat', { ...model, outputPrice: null })).toBe(false);
 });

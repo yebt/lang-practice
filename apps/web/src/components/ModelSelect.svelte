@@ -1,7 +1,14 @@
 <script lang="ts">
     import type { ModelOption } from '@lp/contracts';
+    import { matchesWords } from '../lib/combobox';
+    import { plural } from '../lib/labels';
+    import type { ModelKind } from '../lib/model-settings';
+    import Combobox from './Combobox.svelte';
+    import Icon from './Icon.svelte';
+    import ModelChoice from './ModelChoice.svelte';
 
     interface Props {
+        kind: ModelKind;
         label: string;
         options: ModelOption[];
         /** Null follows the general model, only where `followLabel` offers it. */
@@ -9,28 +16,57 @@
         followLabel?: string;
         onchange: (id: string | null) => void;
     }
-    let { label, options, value, followLabel, onchange }: Props = $props();
+    let { kind, label, options, value, followLabel, onchange }: Props = $props();
+
     const uid = $props.id();
+    let query = $state('');
+
+    const choices = $derived([
+        ...(followLabel ? [{ id: '', name: followLabel, model: null }] : []),
+        ...options.map((model) => ({ id: model.id, name: model.name, model })),
+    ]);
+    const chosenId = $derived(value ?? '');
+    const found = $derived(
+        choices.filter((choice) => matchesWords(query, [choice.name, choice.id])),
+    );
+    const isEmpty = $derived(found.length === 0);
 </script>
 
 <div class="field">
     <label for={uid}>{label}</label>
-    <select
+    <Combobox
         id={uid}
-        value={value ?? ''}
-        onchange={(event) => onchange(event.currentTarget.value || null)}
+        enterkeyhint="done"
+        listLabel={label}
+        options={found}
+        chosenText={choices.find((choice) => choice.id === chosenId)?.name ?? ''}
+        bind:query
+        isSelected={(id) => id === chosenId}
+        announcement={isEmpty
+            ? 'Ningún modelo añadido coincide.'
+            : query.trim()
+              ? plural(found.length, 'opción', 'opciones')
+              : ''}
+        onchoose={({ id }) => onchange(id || null)}
     >
-        {#if followLabel}<option value="">{followLabel}</option>{/if}
-        {#each options as option (option.id)}
-            <option value={option.id}>{option.name}</option>
-        {/each}
-    </select>
+        {#snippet header()}
+            <p class="note">
+                {isEmpty ? 'Ningún modelo añadido coincide.' : 'Precios por millón de tokens'}
+            </p>
+        {/snippet}
+        {#snippet option({ name, model }, isSelected)}
+            <ModelChoice {kind} model={model ?? { name }} {query}>
+                {#if isSelected}<span class="chosen"><Icon name="check" /></span>{/if}
+            </ModelChoice>
+        {/snippet}
+    </Combobox>
 </div>
 
 <style>
-    select {
-        min-width: 0;
-        text-overflow: ellipsis;
+    .chosen {
+        flex: none;
+        height: 1.25rem;
+        color: var(--ink);
     }
     @media (min-width: 48rem) {
         .field {
