@@ -9,7 +9,7 @@
 - [x] S1 Contracts and architecture section (inline)
 - [x] S2 API: settings store, key check, model search, live reconfiguration, model per action (delegated, test-first)
 - [x] S3 Web: Ajustes screen (delegated)
-- [ ] S4 Merge with the MVP branch and browser E2E (parent)
+- [x] S4 Merge with the MVP branch and browser E2E (parent)
 
 ## Acceptance
 1. Saving a valid key enables AI without a restart; an invalid one is refused and the previous one is kept.
@@ -21,3 +21,4 @@
 ## Progress and evidence
 - S2: 53e800c (delegated). `bun test apps/api` 235 pass; public catalogue and invalid key checked on the real server; a valid key only against a fake.
 - S3: 969834f (delegated). Web tests 61 pass, svelte-check clean; browser scenarios passed with mocked settings responses.
+- S4: merged; E2E with the real settings API passed (5b9e508). Pending: a valid real key.

@@ -13,7 +13,7 @@
 - [x] T3 API core: SQLite schema, sync, graph, vectors, static hosting (delegated, test-first)
 - [x] T4 AI: OpenRouter client, enrich, syllabus, generate, explain (delegated, test-first)
 - [x] T5 Web: Svelte local-first client, PWA, Capacitor config (delegated)
-- [ ] T6 Integration: full checks, real-browser E2E including offline, README (parent + fresh verifier)
+- [x] T6 Integration: full checks, real-browser E2E including offline, README (parent + fresh verifier)
 
 ## Acceptance
 1. Add `call` manually with noun and verb senses; prompts state the part of speech only when ambiguous.
@@ -34,3 +34,4 @@
 - T4 follow-up: 2ab7d11. Known content is linked to the requested topic; `bun test apps/api` 174 pass.
 - T5: cbc8627 (delegated). Web tests 42 pass, svelte-check clean, build ok, browser-checked offline and with the real API; AI screens only with mocks.
 - T6 (part): 03c810c. Independent E2E (real web, API and AI module; faked OpenRouter) passed items a-i after 4 fixes. Open: lesson start reads the local database twice; no accept action on mistakes the AI deems valid; full-sentence answers joined with a comma.
+- T6 closed: 5b9e508. bun test 429 pass; typecheck, build, format and full E2E clean with a faked OpenRouter. Pending: real OpenRouter, physical phones, other browsers, native Capacitor projects.
