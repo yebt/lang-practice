@@ -4,7 +4,7 @@ import { live, liveSenses, type SenseWithEntry } from './live-rows';
 import { INSTRUCTIONS, PART_OF_SPEECH_LABELS } from './spanish-copy';
 import { normalizeAnswer } from './text';
 import { isOneEditAway, typoTargets } from './typo';
-import type { GradingRules, Knowledge, Question } from './types';
+import type { GradingRules, Knowledge, OtherUse, Question } from './types';
 import { vocabularyForm, vocabularyForms } from './vocabulary-forms';
 
 const isVerb = (partOfSpeech: PartOfSpeech) =>
@@ -17,11 +17,33 @@ const labelIfAmbiguous = (asked: SenseWithEntry, sameText: SenseWithEntry[]) =>
         ? PART_OF_SPEECH_LABELS[asked.sense.partOfSpeech]
         : null;
 
+/** `others` share the prompt with the asked sense but are not accepted as its answer. */
+function describeOtherUses(
+    { sense: asked }: SenseWithEntry,
+    others: SenseWithEntry[],
+    answersOf: (item: SenseWithEntry) => string[],
+): OtherUse[] {
+    const uses = others.map((item) => {
+        const { partOfSpeech } = item.sense;
+        const isSameKind = partOfSpeech === asked.partOfSpeech;
+        return {
+            label: isSameKind ? null : PART_OF_SPEECH_LABELS[partOfSpeech],
+            isVerb: isVerb(partOfSpeech),
+            answers: answersOf(item),
+        };
+    });
+    return [
+        ...uses.filter(({ label }) => label === null),
+        ...uses.filter(({ label }) => label !== null),
+    ];
+}
+
 function vocabularyRules(
     asked: SenseWithEntry,
     language: 'en' | 'es',
     expected: string[],
     senses: SenseWithEntry[],
+    otherUses: OtherUse[],
 ): GradingRules {
     const rules = { language, isVerb: isVerb(asked.sense.partOfSpeech) };
     const targets = expected.flatMap((text) => vocabularyForms(text, rules)).flatMap(typoTargets);
@@ -35,7 +57,7 @@ function vocabularyRules(
     const confusableWords = unique(knownWords).filter((word) =>
         targets.some((target) => isOneEditAway(word, target)),
     );
-    return { mode: 'vocabulary', ...rules, confusableWords };
+    return { mode: 'vocabulary', ...rules, confusableWords, otherUses };
 }
 
 function askInSpanish(ref: ItemRef, asked: SenseWithEntry, senses: SenseWithEntry[]): Question {
@@ -53,6 +75,8 @@ function askInSpanish(ref: ItemRef, asked: SenseWithEntry, senses: SenseWithEntr
     // Without a hint the learner cannot know which of the senses is being asked.
     const accepted = hint === null ? [asked, ...sameUse] : [asked];
     const expected = unique(accepted.flatMap((item) => item.sense.translations));
+    const others = sameText.filter((item) => !accepted.includes(item));
+    const otherUses = describeOtherUses(asked, others, (item) => item.sense.translations);
 
     return {
         ref,
@@ -62,7 +86,7 @@ function askInSpanish(ref: ItemRef, asked: SenseWithEntry, senses: SenseWithEntr
         instruction: INSTRUCTIONS.translate_to_es,
         options: null,
         expected,
-        grading: vocabularyRules(asked, 'es', expected, senses),
+        grading: vocabularyRules(asked, 'es', expected, senses, otherUses),
     };
 }
 
@@ -78,6 +102,8 @@ function askInEnglish(ref: ItemRef, asked: SenseWithEntry, senses: SenseWithEntr
         ({ sense }) => sense.partOfSpeech === asked.sense.partOfSpeech,
     );
     const expected = unique([asked, ...synonyms].map(({ entry }) => entry.english));
+    const others = sameText.filter((item) => !synonyms.includes(item));
+    const otherUses = describeOtherUses(asked, others, ({ entry }) => [entry.english]);
 
     return {
         ref,
@@ -87,7 +113,7 @@ function askInEnglish(ref: ItemRef, asked: SenseWithEntry, senses: SenseWithEntr
         instruction: INSTRUCTIONS.translate_to_en,
         options: null,
         expected,
-        grading: vocabularyRules(asked, 'en', expected, senses),
+        grading: vocabularyRules(asked, 'en', expected, senses, otherUses),
     };
 }
 
@@ -106,6 +132,7 @@ function askExercise(ref: ItemRef, exercise: Exercise): Question {
             language: null,
             isVerb: false,
             confusableWords: [],
+            otherUses: [],
         },
     };
 }

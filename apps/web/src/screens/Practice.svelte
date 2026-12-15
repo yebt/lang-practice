@@ -10,6 +10,7 @@
     import { lessonSource } from '../lib/lessons';
     import { overrideReview } from '../lib/mistakes';
     import { lessonResult, nextStep, type Step } from '../lib/practice-session';
+    import { describeOtherUse } from '../lib/other-use';
     import { questionLanguages } from '../lib/question-language';
     import { href } from '../lib/route';
     import { knowledge } from '../lib/state/knowledge.svelte';
@@ -27,10 +28,13 @@
     let review = $state.raw<Review | null>(null);
     let answer = $state('');
     let emptyHint = $state(false);
+    /** An object, so that repeating the same text renders, and announces, it again. */
+    let otherUse = $state.raw<{ text: string } | null>(null);
     let saveError = $state(false);
     let shownAt = 0;
 
     let answerInput = $state<HTMLInputElement>();
+    let answerStatus = $state<HTMLElement>();
     let continueButton = $state<HTMLButtonElement>();
     let summaryHeading = $state<HTMLElement>();
 
@@ -76,6 +80,7 @@
         review = null;
         answer = '';
         emptyHint = false;
+        otherUse = null;
         phase = question ? 'asking' : 'done';
         if (phase === 'done') void complete();
         flushSync();
@@ -95,14 +100,19 @@
         if (answer.trim()) submit(answer.trim());
         else {
             emptyHint = true;
+            otherUse = null;
             answerInput?.focus();
         }
     }
 
     function submit(text: string) {
         if (phase !== 'asking' || !question || !step) return;
+        const { verdict, expected, otherUse: use } = grade(text, question);
+        if (use) {
+            askAgain(describeOtherUse(question, use));
+            return;
+        }
         const now = Date.now();
-        const { verdict, expected } = grade(text, question);
         const given: Review = {
             id: newId(),
             createdAt: now,
@@ -127,6 +137,16 @@
         flushSync();
         continueButton?.focus({ preventScroll: true });
         continueButton?.scrollIntoView({ block: 'nearest' });
+    }
+
+    /** The answer is right for another use of the prompt: not a mistake, so nothing is stored. */
+    function askAgain(text: string) {
+        emptyHint = false;
+        otherUse = { text };
+        flushSync();
+        answerInput?.focus();
+        answerInput?.select();
+        answerStatus?.scrollIntoView({ block: 'nearest' });
     }
 
     function accept(target: Review) {
@@ -266,17 +286,27 @@
                                     enterkeyhint="go"
                                     bind:this={answerInput}
                                     bind:value={answer}
+                                    oninput={() => (otherUse = null)}
                                     aria-describedby="instruction prompt hint answer-hint"
                                 />
                             </div>
                         {/if}
-                        <p class="note" id="answer-hint" role="status">
-                            {emptyHint
-                                ? question.options
-                                    ? 'Elige una opción o pulsa «No lo sé».'
-                                    : 'Escribe una respuesta o pulsa «No lo sé».'
-                                : ''}
-                        </p>
+                        <div id="answer-hint" role="status" bind:this={answerStatus}>
+                            {#if emptyHint}
+                                <p class="note">
+                                    {question.options
+                                        ? 'Elige una opción o pulsa «No lo sé».'
+                                        : 'Escribe una respuesta o pulsa «No lo sé».'}
+                                </p>
+                            {:else if otherUse}
+                                {#key otherUse}
+                                    <p class="other-use">
+                                        <Icon name="info" />
+                                        <span>{otherUse.text}</span>
+                                    </p>
+                                {/key}
+                            {/if}
+                        </div>
                         <div class="actions wide">
                             <button class="button primary large">Comprobar</button>
                             <button class="button large" type="button" onclick={() => submit('')}>
@@ -422,8 +452,22 @@
         font: inherit;
         font-size: var(--size-s);
     }
+    /* Takes no room but stays rendered: a live region that was hidden may not be announced. */
     #answer-hint:empty {
-        display: none;
+        margin-top: calc(-1 * var(--gap));
+    }
+    .other-use {
+        display: flex;
+        gap: 0.5rem;
+        padding: 0.625rem 0.75rem;
+        border: 1px solid var(--ink);
+        border-radius: var(--radius);
+        background: var(--sheet);
+        overflow-wrap: anywhere;
+    }
+    .other-use :global(.icon) {
+        margin-top: 0.125rem;
+        color: var(--ink);
     }
     .wide {
         width: 100%;

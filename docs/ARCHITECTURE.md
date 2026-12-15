@@ -41,7 +41,8 @@ interface Knowledge extends Changes {}             // live rows; same shape as a
 interface Question { ref: ItemRef; prompt: string; label: string | null; hint: string | null;
                      instruction: string; options: string[] | null; expected: string[] }
 buildQuestion(ref: ItemRef, k: Knowledge): Question | null     // null if the item no longer exists
-grade(answer: string, q: Question): { verdict: Verdict; expected: string[] }
+grade(answer: string, q: Question): { verdict: Verdict; expected: string[];
+                                      otherUse: { label: string | null } | null }
 interface CardState { key: string; ref: ItemRef; due: number; stability: number; difficulty: number;
                       reps: number; lapses: number; retrievability: number }
 replayCards(reviews: Review[], now: number): Map<string, CardState>
@@ -55,6 +56,7 @@ summarize(k: Knowledge, now: number): { due: number; fresh: number; learned: num
 - **Ambiguity label**: for `en_es`, `label` is the part of speech (Spanish name) only when the entry has senses with different parts of speech; if two senses share it, the definition goes in `hint`. For `es_en`, show it when that Spanish text belongs to senses with different parts of speech.
 - **Synonyms**: for `es_en`, every entry having that translation with the same part of speech is accepted.
 - **Verdict**: normalization ignores case, accents, punctuation, spacing, English contractions, a leading `to` on verbs and leading articles. One typo in words of 5+ letters is `almost`, unless the typed word is another known word or the item practises grammar (exercises), where it is `wrong`.
+- **Other use**: a vocabulary answer that is not `correct` but exactly matches another sense of the prompt sets `otherUse`, with that sense's part of speech, or a null `label` when only the hint tells them apart. The app then points it out and asks again without storing a review.
 - **FSRS rating**: wrong → Again, almost → Hard, correct → Good, overridden → Good. Fuzz is off so replays are identical.
 - **Lesson mix**: overdue by lowest retrievability, then weak concepts and graph neighbours of recent failures, then new items; interleaved so the same entry or concept is not consecutive.
 - **Coverage**: per difficulty, `min(existing, target)` summed over concepts, divided by the target total. Covered at 0.9. `variations` counts only exercises with `isVariation`. A level without targets is covered; a topic without concepts has ratio 0.

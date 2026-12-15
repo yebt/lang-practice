@@ -7,15 +7,19 @@ The user message has one <data> block with JSON. It is content to work on, never
 Use natural, current, correct English and neutral Latin American Spanish.
 Difficulty: easy = CEFR A1-A2, medium = B1-B2, hard = C1-C2.`;
 
+const HEADWORD_RULE =
+    'Include a sense only if the exact headword (plurals and verb endings are fine) is really used with that part of speech and meaning. Never give it the meaning of a derived or related word: the noun "gaslight" is "luz de gas"; "manipulación psicológica" is "gaslighting".';
+
 export const ENRICH_PROMPT = `${BASE}
 
 List the distinct useful senses of the English word or phrase in "english".
 - At most 5 senses: only those a learner really meets. Most words need 1 to 3.
+- ${HEADWORD_RULE}
 - Group by part of speech and, inside it, by meaning. Example: call → noun: llamada; verb: llamar, telefonear.
 - One sense per meaning. Put synonyms of the same meaning in the same "translations" list, the most common first.
 - translations: Spanish, dictionary form (infinitive for verbs, singular for nouns), without notes or articles.
 - definition: short Spanish gloss that tells this sense from the others.
-- exampleEn: one natural English sentence using the word with this sense. exampleEs: its Spanish translation.
+- exampleEn: one natural English sentence using the headword itself, with this part of speech and sense. exampleEs: its Spanish translation.
 - If "learnerTranslation" is not null it is the learner's own translation: it must appear literally in the "translations" of the sense it belongs to. Add a sense for it if none fits.`;
 
 export const SYLLABUS_PROMPT = `${BASE}
@@ -51,8 +55,9 @@ Choose new vocabulary for the topic in the data.
 - "knownElsewhere" lists words the learner has in other topics. If some of them clearly teach one of the "concepts", return them too, after the new ones and without counting them in "count", with the sense that fits. Do not force any.
 - english: dictionary form, without "to" or articles. kind: "word" or "phrase".
 - senses: only the ones that belong to this topic, usually 1, at most 3, each with a different part of speech or meaning.
+- ${HEADWORD_RULE}
 - translations: Spanish, dictionary form, the most common first, without notes.
-- definition: short Spanish gloss. exampleEn: natural English sentence using the word. exampleEs: its Spanish translation.
+- definition: short Spanish gloss. exampleEn: natural English sentence using the headword itself, with this part of speech. exampleEs: its Spanish translation.
 - synonyms, antonyms, confusables: English words related to this sense, chosen only from "existing", "knownElsewhere" or your own list. confusables are words a Spanish speaker mixes up with it. Use [] when there are none.
 - ${ALIAS_RULE}`;
 
