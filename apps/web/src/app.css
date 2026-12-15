@@ -1,0 +1,421 @@
+/*
+ * A ruled notebook: one red margin line runs down every page. The margin holds short annotations
+ * (part of speech, counts, correction marks); the content sits to its right.
+ * English is set in a book serif and Spanish in the system sans, so each language has its voice.
+ */
+:root {
+    color-scheme: light dark;
+
+    --paper: #f4f7f8;
+    --sheet: #fdfefe;
+    --text: #17222c;
+    --text-soft: #4b5b68;
+    --line: #d5dfe5;
+    --control: #74848f;
+    --margin-line: #e2a19f;
+    --ink: #1c4f9c;
+    --ink-press: #163f7d;
+    --on-ink: #ffffff;
+    --marker: #ffe58a;
+    --good: #1c683b;
+    --good-bg: #e4f2e9;
+    --close: #755000;
+    --close-bg: #fbf0d3;
+    --bad: #ae2620;
+    --bad-bg: #fbeae8;
+
+    --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+    --serif:
+        Charter, 'Bitstream Charter', 'Iowan Old Style', 'Palatino Linotype', 'Noto Serif', Georgia,
+        serif;
+
+    --size-s: 0.875rem;
+    --size-l: 1.1875rem;
+    --size-xl: 1.5rem;
+    --size-prompt: clamp(1.75rem, 1.35rem + 2vw, 2.5rem);
+
+    --gap-tight: 0.5rem;
+    --gap: 1rem;
+    --gap-group: 1.75rem;
+    --gap-section: 2.75rem;
+
+    --gutter: 2.875rem;
+    --inset: 0.875rem;
+    --edge: 1rem;
+    --nav-height: 3.75rem;
+    --radius: 5px;
+    --target: 2.75rem;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --paper: #12181d;
+        --sheet: #182027;
+        --text: #e4eaee;
+        --text-soft: #a5b3be;
+        --line: #2c3943;
+        --control: #71828e;
+        --margin-line: #7d4648;
+        --ink: #93bbf0;
+        --ink-press: #aecdf6;
+        --on-ink: #0d1b2e;
+        --marker: #5f5012;
+        --good: #86d3a2;
+        --good-bg: #17301f;
+        --close: #e8c670;
+        --close-bg: #33290f;
+        --bad: #f3a6a0;
+        --bad-bg: #3b1e1d;
+    }
+}
+
+@media (min-width: 48rem) {
+    :root {
+        --gutter: 4.5rem;
+        --inset: 1.5rem;
+        --edge: 2rem;
+    }
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior: none;
+    scrollbar-color: var(--control) transparent;
+    accent-color: var(--ink);
+}
+
+body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--text);
+    font: 1rem/1.5 var(--sans);
+    caret-color: var(--ink);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+ul,
+ol {
+    list-style: none;
+}
+h1,
+h2,
+h3 {
+    line-height: 1.2;
+    text-wrap: balance;
+}
+h1 {
+    font-size: var(--size-xl);
+    letter-spacing: -0.01em;
+}
+h1:focus {
+    outline: none;
+}
+h2 {
+    font-size: var(--size-l);
+}
+p {
+    max-width: 62ch;
+    text-wrap: pretty;
+}
+::selection {
+    background: var(--marker);
+    color: var(--text);
+}
+
+:focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 2px;
+}
+
+[lang='en'] {
+    font-family: var(--serif);
+}
+
+a {
+    color: var(--ink);
+    text-underline-offset: 0.2em;
+}
+button,
+a,
+label,
+summary,
+select {
+    touch-action: manipulation;
+}
+button,
+summary,
+.button,
+.nav-link {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* Page: every block starts after the margin line unless it uses the margin on purpose. */
+.page {
+    --content: calc(var(--gutter) + var(--inset));
+    display: grid;
+    align-content: start;
+    gap: var(--gap-section);
+    padding-block: 1rem 2.5rem;
+}
+.page > * {
+    min-width: 0;
+}
+.block {
+    display: grid;
+    gap: var(--gap);
+    justify-items: start;
+    padding-inline: var(--content) var(--edge);
+}
+.block > * {
+    min-width: 0;
+    max-width: 100%;
+}
+.title {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-tight) var(--gap);
+    min-height: var(--target);
+    margin-bottom: -1.25rem;
+    padding-inline: var(--content) var(--edge);
+}
+.title > .back {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: grid;
+    place-items: center;
+    width: var(--gutter);
+    height: var(--target);
+}
+
+/* Ruled lists */
+.rows {
+    border-top: 1px solid var(--line);
+}
+.rows > li {
+    border-bottom: 1px solid var(--line);
+}
+.in-margin {
+    display: grid;
+    grid-template-columns: var(--gutter) minmax(0, 1fr);
+}
+.in-margin > :first-child {
+    padding-inline: 0.25rem 0.5rem;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+.in-margin > :nth-child(2) {
+    padding-inline: var(--inset) var(--edge);
+}
+.note {
+    color: var(--text-soft);
+    font-size: var(--size-s);
+}
+.abbr {
+    color: var(--text-soft);
+    font: italic var(--size-s) / 1.7 var(--serif);
+}
+.error {
+    display: flex;
+    gap: 0.375rem;
+    color: var(--bad);
+    font-size: var(--size-s);
+}
+.error .icon {
+    margin-top: 0.05rem;
+}
+
+/* Controls */
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    color: inherit;
+}
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: var(--target);
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--control);
+    border-radius: var(--radius);
+    background: var(--sheet);
+    color: var(--ink);
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+.button.primary {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--on-ink);
+}
+.button.plain {
+    padding-inline: 0.5rem;
+    margin-inline: -0.5rem;
+    border-color: transparent;
+    background: none;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+.button.danger {
+    color: var(--bad);
+}
+.button.large {
+    min-height: 3.25rem;
+    padding-inline: 1.75rem;
+    font-size: 1.0625rem;
+}
+.button:active:not(:disabled) {
+    background: var(--line);
+}
+.button.primary:active:not(:disabled) {
+    background: var(--ink-press);
+}
+.button:disabled {
+    border-color: var(--line);
+    border-style: dashed;
+    background: none;
+    color: var(--text-soft);
+    cursor: not-allowed;
+}
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem 0.75rem;
+}
+
+.field {
+    display: grid;
+    gap: 0.375rem;
+    width: 100%;
+    max-width: 34rem;
+}
+.field > label,
+legend,
+.label {
+    padding: 0;
+    font-weight: 600;
+}
+.field .optional {
+    color: var(--text-soft);
+    font-weight: 400;
+}
+input:not([type='radio'], [type='checkbox']),
+select,
+textarea {
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--control);
+    border-radius: var(--radius);
+    background: var(--sheet);
+    font-size: max(1rem, 16px);
+}
+textarea {
+    min-height: 4.75rem;
+    resize: vertical;
+}
+input[type='radio'],
+input[type='checkbox'] {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+}
+[aria-invalid='true'] {
+    border-color: var(--bad) !important;
+    box-shadow: inset 0 0 0 1px var(--bad);
+}
+.choice {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3rem;
+    padding: 0.5rem 0.875rem;
+    border: 1px solid var(--control);
+    border-radius: var(--radius);
+    background: var(--sheet);
+    cursor: pointer;
+}
+.choice:has(:checked) {
+    border-color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--ink);
+}
+.choice:has(:focus-visible) {
+    outline: 3px solid var(--ink);
+    outline-offset: 2px;
+}
+.choice input:focus-visible {
+    outline: none;
+}
+.choices {
+    display: grid;
+    gap: 0.5rem;
+    width: 100%;
+    max-width: 34rem;
+}
+
+.marked {
+    padding: 0.05em 0.35em;
+    margin-inline: -0.1em;
+    background: var(--marker);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .button:hover:not(:disabled) {
+        border-color: var(--ink);
+    }
+    .button.primary:hover:not(:disabled) {
+        background: var(--ink-press);
+    }
+    .choice:hover {
+        border-color: var(--ink);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .button {
+        transition: background-color 100ms ease-out;
+    }
+}

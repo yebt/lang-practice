@@ -1,0 +1,26 @@
+import { expect, test } from 'bun:test';
+import { parseRoute } from '../src/lib/route';
+
+test('reads screen, id and query from the hash', () => {
+    expect(parseRoute('')).toEqual({ screen: 'home' });
+    expect(parseRoute('#/')).toEqual({ screen: 'home' });
+    expect(parseRoute('#/vocabulario?tema=t1')).toEqual({ screen: 'vocabulary', topicId: 't1' });
+    expect(parseRoute('#/vocabulario')).toEqual({ screen: 'vocabulary', topicId: null });
+    expect(parseRoute('#/vocabulario/nueva')).toEqual({ screen: 'entry', entryId: null });
+    expect(parseRoute('#/vocabulario/e1')).toEqual({ screen: 'entry', entryId: 'e1' });
+    expect(parseRoute('#/practica/l1')).toEqual({ screen: 'practice', lessonId: 'l1' });
+    expect(parseRoute('#/temas')).toEqual({ screen: 'topics' });
+    expect(parseRoute('#/temas/t1?tipo=words')).toEqual({
+        screen: 'topic',
+        topicId: 't1',
+        kind: 'words',
+    });
+    expect(parseRoute('#/temas/t1?tipo=nope')).toMatchObject({ kind: 'lesson' });
+    expect(parseRoute('#/errores')).toEqual({ screen: 'mistakes' });
+});
+
+test('an unknown or malformed address falls back to home', () => {
+    expect(parseRoute('#/nada')).toEqual({ screen: 'home' });
+    expect(parseRoute('#/practica')).toEqual({ screen: 'home' });
+    expect(parseRoute('#/temas/%E0%A4%A')).toEqual({ screen: 'home' });
+});

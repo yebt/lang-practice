@@ -1,0 +1,91 @@
+import {
+    enrichResponseSchema,
+    errorResponseSchema,
+    explainResponseSchema,
+    generateResponseSchema,
+    resolveTopicResponseSchema,
+    statusSchema,
+    syncResponseSchema,
+    type EnrichRequest,
+    type ErrorCode,
+    type ExplainRequest,
+    type GenerateRequest,
+    type ResolveTopicRequest,
+    type SyncRequest,
+} from '@lp/contracts';
+
+const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+const TIMEOUT_MS = 30_000;
+const AI_TIMEOUT_MS = 120_000;
+
+/** `unreachable`: no API answered, including a proxy or static host replying in its place. */
+export class ApiError extends Error {
+    override readonly name = 'ApiError';
+    constructor(
+        readonly code: ErrorCode | 'unreachable',
+        message: string,
+    ) {
+        super(message);
+    }
+}
+
+interface Parser<T> {
+    parse(value: unknown): T;
+}
+interface CallOptions {
+    timeoutMs?: number;
+    signal?: AbortSignal | undefined;
+}
+
+async function call<T>(
+    path: string,
+    schema: Parser<T>,
+    body?: unknown,
+    { timeoutMs = TIMEOUT_MS, signal }: CallOptions = {},
+): Promise<T> {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    let response: Response;
+    let payload: unknown;
+    try {
+        response = await fetch(BASE_URL + path, {
+            signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+            ...(body !== undefined && {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(body),
+            }),
+        });
+        payload = await response.json();
+    } catch (error) {
+        if (signal?.aborted) throw error;
+        if (timeout.aborted) {
+            throw new ApiError('unreachable', 'El servidor tardó demasiado. Inténtalo de nuevo.');
+        }
+        throw new ApiError('unreachable', 'No hay conexión con el servidor.');
+    }
+    if (!response.ok) {
+        const parsed = errorResponseSchema.safeParse(payload);
+        if (!parsed.success) {
+            throw new ApiError('unreachable', 'No hay conexión con el servidor.');
+        }
+        throw new ApiError(parsed.data.error.code, parsed.data.error.message);
+    }
+    return schema.parse(payload);
+}
+
+const ai = (signal?: AbortSignal): CallOptions => ({ timeoutMs: AI_TIMEOUT_MS, signal });
+
+export const api = {
+    status: () => call('/status', statusSchema),
+    sync: (request: SyncRequest) => call('/sync', syncResponseSchema, request),
+    enrich: (request: EnrichRequest, signal?: AbortSignal) =>
+        call('/ai/enrich', enrichResponseSchema, request, ai(signal)),
+    resolveTopic: (request: ResolveTopicRequest, signal?: AbortSignal) =>
+        call('/ai/topics/resolve', resolveTopicResponseSchema, request, ai(signal)),
+    generate: (request: GenerateRequest, signal?: AbortSignal) =>
+        call('/ai/generate', generateResponseSchema, request, ai(signal)),
+    explain: (request: ExplainRequest) => call('/ai/explain', explainResponseSchema, request, ai()),
+};
+
+export const errorMessage = (error: unknown): string =>
+    error instanceof ApiError ? error.message : 'Algo salió mal. Inténtalo de nuevo.';
