@@ -23,14 +23,16 @@ export async function embedQuietly(
     }
 }
 
+/** Finds nothing while the index is being rebuilt for another model. */
 export function nearestQuietly(
-    { vectors }: Pick<AiContext, 'vectors'>,
+    { vectors, embedder }: Pick<AiContext, 'vectors' | 'embedder'>,
     userId: string,
     type: EmbeddableType,
     vector: Float32Array,
     limit: number,
 ): { id: string; similarity: number }[] {
     try {
+        if (!embedder || !vectors.isFrom(embedder.model)) return [];
         return vectors.nearest(userId, type, vector, limit);
     } catch {
         return [];

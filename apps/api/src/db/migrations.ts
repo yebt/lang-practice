@@ -4,7 +4,7 @@ import { newId } from '@lp/contracts';
 type Migration = (db: Database) => void;
 
 /** Append only: a released migration never changes. */
-const MIGRATIONS: Migration[] = [createSchema];
+const MIGRATIONS: Migration[] = [createSchema, createSettings];
 
 export function migrate(db: Database, migrations: Migration[] = MIGRATIONS): void {
     const version = db.query<{ user_version: number }, []>('pragma user_version').get()!;
@@ -78,4 +78,13 @@ function createSchema(db: Database): void {
         text text not null,
         unique (user_id, type, id)
     )`);
+}
+
+/** Apart from `rows`, so the key can never travel through sync. */
+function createSettings(db: Database): void {
+    db.run(`create table settings (
+        user_id text primary key,
+        api_key text,
+        models text
+    ) without rowid`);
 }

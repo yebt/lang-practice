@@ -1,5 +1,4 @@
 import type { Database } from 'bun:sqlite';
-import type { Status } from '@lp/contracts';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
@@ -19,7 +18,9 @@ export interface AppDeps {
     db: Database;
     store: RowStore;
     vectors: VectorIndex;
-    ai: Pick<Ai, 'isEnabled' | 'model' | 'routes'>;
+    ai: Pick<Ai, 'status' | 'routes'>;
+    /** Mounted at /api/settings. */
+    settings: Hono<AppEnv>;
     host: string;
     allowedOrigins: string[];
     webRoot: string;
@@ -42,20 +43,23 @@ export function createApp(deps: AppDeps) {
     const { db, store, vectors, ai, allowedOrigins } = deps;
     const limitSync = limitBody(MAX_SYNC_BYTES);
     const limitOther = limitBody(MIB);
-    const status: Status = { isAiEnabled: ai.isEnabled, model: ai.model };
 
     const app = new Hono<AppEnv>();
     app.onError(handleError);
     app.notFound((c) => errorResponse(c, 404, 'not_found', 'No encontrado.'));
     app.use(guardOrigin(deps));
-    app.use('/api/*', cors({ origin: allowedOrigins, allowMethods: ['GET', 'POST'] }));
+    app.use(
+        '/api/*',
+        cors({ origin: allowedOrigins, allowMethods: ['GET', 'POST', 'PUT', 'DELETE'] }),
+    );
     app.use('/api/*', (c, next) => (c.req.path === '/api/sync' ? limitSync : limitOther)(c, next));
     app.use('/api/*', resolveUser);
 
-    app.get('/api/status', (c) => c.json(status));
+    app.get('/api/status', (c) => c.json(ai.status(c.get('userId'))));
     app.route('/api/sync', syncRoutes(store, serverIdOf(db), deps.syncPageSize ?? 1000));
     app.route('/api/graph', graphRoutes(db));
     app.route('/api/ai', ai.routes({ store, vectors }));
+    app.route('/api/settings', deps.settings);
     app.all('/api/*', (c) => c.notFound());
 
     for (const handler of webApp(deps.webRoot)) app.get('*', handler);

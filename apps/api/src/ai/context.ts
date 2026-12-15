@@ -1,7 +1,7 @@
 import type { Embedder, KnowledgeStore, VectorIndex } from '../ports';
 import type { Complete } from './completion';
 
-/** What every use case needs; built once per mounted router. */
+/** What every use case needs; built once per configuration and action. */
 export interface AiContext {
     complete: Complete;
     embedder: Embedder | null;

@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
+import { chmodSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase, serverIdOf } from '../../src/db/database';
 import { migrate } from '../../src/db/migrations';
@@ -58,4 +59,44 @@ test('refuses a file written by a newer version', () => {
     const db = new Database(':memory:');
     db.run('pragma user_version = 99');
     expect(() => migrate(db)).toThrow('newer');
+});
+
+test('an existing database gets the settings table and keeps its data', () => {
+    withTempDir((dir) => {
+        const path = join(dir, 'app.db');
+        const old = openDatabase(path);
+        const serverId = serverIdOf(old);
+        new RowStore(old, { vectors: new SqliteVectorIndex(old) }).apply(
+            'u',
+            changes({ topics: [topic('t1')] }),
+        );
+        // Back to the first released version.
+        old.run('drop table settings');
+        old.run('pragma user_version = 1');
+        old.close();
+
+        const db = openDatabase(path);
+        expect(db.query('select * from settings').all()).toEqual([]);
+        expect(serverIdOf(db)).toBe(serverId);
+        const store = new RowStore(db, { vectors: new SqliteVectorIndex(db) });
+        expect(store.snapshot('u').topics).toEqual([topic('t1')]);
+        db.close();
+    });
+});
+
+test('only the owner can read the database files, new or existing', () => {
+    withTempDir((dir) => {
+        const path = join(dir, 'app.db');
+        const files = ['', '-wal', '-shm'].map((suffix) => path + suffix);
+        const modes = () => files.map((file) => statSync(file).mode & 0o777);
+        const first = openDatabase(path);
+        first.run("insert into meta values ('a', 'b')");
+        expect(modes()).toEqual([0o600, 0o600, 0o600]);
+
+        for (const file of files) chmodSync(file, 0o644);
+        const second = openDatabase(path);
+        expect(modes()).toEqual([0o600, 0o600, 0o600]);
+        second.close();
+        first.close();
+    });
 });

@@ -5,6 +5,9 @@ const DEFAULT_RETRY_DELAY_MS = 500;
 /** A learner is waiting: a longer `Retry-After` is reported instead of waited for. */
 const MAX_RETRY_DELAY_MS = 5_000;
 
+/** Reads need no generation, so they answer quickly or not at all. */
+const READ_TIMEOUT_MS = 15_000;
+
 export interface TransportConfig {
     apiKey: string | null;
     fetch: typeof fetch;
@@ -32,49 +35,17 @@ class UpstreamFailure extends Error {
 
 export function createTransport(config: TransportConfig): Transport {
     const sleep = config.sleep ?? Bun.sleep;
-
-    async function send(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
-        const timeout = AbortSignal.timeout(config.timeoutMs);
-        let response: Response;
-        let text: string;
-        try {
-            response = await config.fetch(`${BASE_URL}${path}`, {
-                method: 'POST',
-                headers: {
-                    authorization: `Bearer ${config.apiKey}`,
-                    'content-type': 'application/json',
-                },
-                body: JSON.stringify(body),
-                signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-            });
-            text = await response.text();
-        } catch {
-            throw new UpstreamFailure(null, !timeout.aborted && !signal?.aborted);
-        }
-        const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
-        if (!response.ok) throw failureFor(response.status, retryAfterMs);
-
-        let payload: unknown;
-        try {
-            payload = JSON.parse(text);
-        } catch {
-            throw failureFor(502, null);
-        }
-        const error = embeddedError(payload);
-        if (error) throw failureFor(Number(error.code) || 502, retryAfterMs);
-        return payload;
-    }
-
     return async (path, body, signal) => {
         if (!config.apiKey) {
             throw new AiError(
                 'ai_disabled',
                 503,
-                'La IA está desactivada: falta la clave de OpenRouter en el servidor.',
+                'La IA está desactivada: añade tu clave de OpenRouter en Ajustes.',
             );
         }
+        const post = () => send(config, path, body, signal);
         try {
-            return await send(path, body, signal);
+            return await post();
         } catch (error) {
             if (!(error instanceof UpstreamFailure)) throw error;
             const delay = error.retryAfterMs ?? DEFAULT_RETRY_DELAY_MS;
@@ -82,12 +53,61 @@ export function createTransport(config: TransportConfig): Transport {
             await sleep(delay);
             if (signal?.aborted) throw toAiError(error);
         }
-        try {
-            return await send(path, body, signal);
-        } catch (error) {
-            throw error instanceof UpstreamFailure ? toAiError(error) : error;
-        }
+        return post().catch(rethrow);
     };
+}
+
+/** One attempt: whoever asks is looking at a form and can repeat it. */
+export const getJson = (
+    config: Pick<TransportConfig, 'apiKey' | 'fetch'>,
+    path: '/key' | '/models' | '/embeddings/models',
+    signal?: AbortSignal,
+): Promise<unknown> =>
+    send({ ...config, timeoutMs: READ_TIMEOUT_MS }, path, undefined, signal).catch(rethrow);
+
+/**
+ * POSTs `body`, or GETs without one. Failures carry no cause: the error of `fetch` or the body of
+ * the response could contain the key.
+ */
+async function send(
+    config: TransportConfig,
+    path: string,
+    body: unknown,
+    signal?: AbortSignal,
+): Promise<unknown> {
+    const timeout = AbortSignal.timeout(config.timeoutMs);
+    const headers = new Headers();
+    if (config.apiKey) headers.set('authorization', `Bearer ${config.apiKey}`);
+    if (body !== undefined) headers.set('content-type', 'application/json');
+    let response: Response;
+    let text: string;
+    try {
+        response = await config.fetch(`${BASE_URL}${path}`, {
+            method: body === undefined ? 'GET' : 'POST',
+            headers,
+            body: body === undefined ? null : JSON.stringify(body),
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+        text = await response.text();
+    } catch {
+        throw new UpstreamFailure(null, !timeout.aborted && !signal?.aborted);
+    }
+    const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
+    if (!response.ok) throw failureFor(response.status, retryAfterMs);
+
+    let payload: unknown;
+    try {
+        payload = JSON.parse(text);
+    } catch {
+        throw failureFor(502, null);
+    }
+    const error = embeddedError(payload);
+    if (error) throw failureFor(Number(error.code) || 502, retryAfterMs);
+    return payload;
+}
+
+function rethrow(error: unknown): never {
+    throw error instanceof UpstreamFailure ? toAiError(error) : error;
 }
 
 function failureFor(status: number, retryAfterMs: number | null): UpstreamFailure {
@@ -113,11 +133,7 @@ function parseRetryAfter(header: string | null): number | null {
 
 function toAiError({ status }: UpstreamFailure): AiError {
     if (status === 401) {
-        return new AiError(
-            'ai_rejected',
-            502,
-            'OpenRouter rechazó la clave: revisa que sea válida.',
-        );
+        return new AiError('ai_rejected', 502, 'OpenRouter rechazó la clave: revísala en Ajustes.');
     }
     if (status === 402) {
         return new AiError(
@@ -144,7 +160,7 @@ function toAiError({ status }: UpstreamFailure): AiError {
         return new AiError(
             'ai_rejected',
             502,
-            'OpenRouter no aceptó la solicitud: revisa que el modelo configurado exista y admita respuestas estructuradas.',
+            'OpenRouter no aceptó la solicitud: revisa en Ajustes que el modelo elegido exista y admita respuestas estructuradas.',
         );
     }
     return new AiError(

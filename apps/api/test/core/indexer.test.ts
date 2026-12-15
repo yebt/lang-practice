@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
+import type { Embedder } from '../../src/ports';
 import { createIndexer, type Indexer } from '../../src/vectors/indexer';
 import { changes, createStore, entry, exercise, sense, topic } from './helpers';
 
@@ -20,7 +21,7 @@ function setup(options: { model?: string; fail?: () => boolean; batchSize?: numb
     const start = () =>
         (indexer = createIndexer({
             vectors: context.vectors,
-            embedder,
+            embedder: () => embedder,
             delayMs: 0,
             retryMs: 5,
             batchSize: options.batchSize ?? 64,
@@ -135,7 +136,10 @@ test('a short or mixed answer from the embedder stores nothing', async () => {
     ]) {
         indexer = createIndexer({
             vectors,
-            embedder: { model: 'm', embed: async () => answer.map((v) => new Float32Array(v)) },
+            embedder: () => ({
+                model: 'm',
+                embed: async () => answer.map((v) => new Float32Array(v)),
+            }),
             delayMs: 0,
             log: () => {},
         });
@@ -155,13 +159,13 @@ test('a new model invalidates stored vectors at startup', async () => {
     const seen: string[] = [];
     indexer = createIndexer({
         vectors,
-        embedder: {
+        embedder: () => ({
             model: 'other',
             embed: async (texts) => {
                 seen.push(...texts);
                 return texts.map(() => new Float32Array([1, 2, 3]));
             },
-        },
+        }),
         delayMs: 0,
     });
     expect(vectors.nearest('a', 'topic', new Float32Array([1, 0]), 5)).toEqual([]);
@@ -180,10 +184,10 @@ test('a new dimension embeds again the rows that were up to date', async () => {
     store.apply('a', changes({ topics: [topic('2')] }));
     indexer = createIndexer({
         vectors,
-        embedder: {
+        embedder: () => ({
             model: 'm',
             embed: async (texts) => texts.map(() => new Float32Array([1, 2, 3])),
-        },
+        }),
         delayMs: 0,
     });
     indexer.schedule();
@@ -195,8 +199,172 @@ test('a new dimension embeds again the rows that were up to date', async () => {
 test('without an embedder it does nothing', async () => {
     const { store, vectors } = setup();
     store.apply('a', changes({ topics: [topic('1')] }));
-    indexer = createIndexer({ vectors, embedder: null });
+    indexer = createIndexer({ vectors, embedder: () => null });
     indexer.schedule();
     await indexer.idle();
     expect(vectors.pending()).toHaveLength(1);
+});
+
+describe('reconfigure', () => {
+    /** An embedder whose answers wait until the test releases them. */
+    function gated(model: string, vector: number[]) {
+        const gates: { resolve: () => void; reject: (error: Error) => void }[] = [];
+        const embedder: Embedder = {
+            model,
+            embed: (texts) =>
+                new Promise((resolve, reject) => {
+                    gates.push({
+                        resolve: () => resolve(texts.map(() => new Float32Array(vector))),
+                        reject,
+                    });
+                }),
+        };
+        return { embedder, gates };
+    }
+    const instant = (model: string, vector: number[]): Embedder => ({
+        model,
+        embed: async (texts) => texts.map(() => new Float32Array(vector)),
+    });
+    const until = async (isDone: () => boolean) => {
+        for (let i = 0; i < 200 && !isDone(); i++) await Bun.sleep(1);
+        expect(isDone()).toBe(true);
+    };
+
+    function live(initial: Embedder | null, rows = 1) {
+        const context = createStore();
+        const ids = Array.from({ length: rows }, (_, i) => topic(`t${i}`));
+        context.store.apply('a', changes({ topics: ids }));
+        let current = initial;
+        const logged: unknown[] = [];
+        indexer = createIndexer({
+            vectors: context.vectors,
+            embedder: () => current,
+            batchSize: 1,
+            delayMs: 0,
+            retryMs: 60_000,
+            log: (_message, error) => logged.push(error),
+        });
+        const use = (next: Embedder | null) => {
+            current = next;
+            indexer!.reconfigure();
+        };
+        const found = (vector: number[]) =>
+            context.vectors.nearest('a', 'topic', new Float32Array(vector), 10);
+        return { ...context, logged, use, found };
+    }
+
+    test('starts when a key appears', async () => {
+        const t = live(null);
+        indexer!.schedule();
+        await indexer!.idle();
+        t.use(instant('m', [1, 0]));
+        await indexer!.idle();
+        expect(t.vectors.pending()).toEqual([]);
+    });
+
+    test('stops when the key is removed, keeping what is stored', async () => {
+        const slow = gated('m', [1, 0]);
+        const t = live(slow.embedder, 3);
+        indexer!.schedule();
+        await until(() => slow.gates.length === 1);
+        slow.gates[0]!.resolve();
+        await until(() => slow.gates.length === 2);
+        t.use(null);
+        slow.gates[1]!.resolve();
+        await indexer!.idle();
+        expect(slow.gates).toHaveLength(2);
+        expect(t.found([1, 0])).toHaveLength(1);
+        t.store.apply('a', changes({ topics: [topic('new')] }));
+        indexer!.schedule();
+        await indexer!.idle();
+        expect(slow.gates).toHaveLength(2);
+    });
+
+    test('removing the key cancels a scheduled run', async () => {
+        const slow = gated('m', [1, 0]);
+        const t = live(slow.embedder);
+        indexer!.schedule();
+        t.use(null);
+        await indexer!.idle();
+        await Bun.sleep(5);
+        expect(slow.gates).toHaveLength(0);
+    });
+
+    test('a new model discards the old vectors at once and rebuilds', async () => {
+        const t = live(instant('old', [1, 0]), 2);
+        indexer!.schedule();
+        await indexer!.idle();
+        expect(t.found([1, 0])).toHaveLength(2);
+        t.use(instant('new', [0, 1]));
+        expect(t.found([1, 0])).toEqual([]);
+        expect(t.vectors.isFrom('old')).toBe(false);
+        await indexer!.idle();
+        expect(t.vectors.isFrom('new')).toBe(true);
+        expect(t.found([0, 1]).map((row) => row.similarity)).toEqual([1, 1]);
+    });
+
+    test('a batch in flight is never stored under the new model', async () => {
+        // Same dimension: nothing but the model tells these vectors apart.
+        const old = gated('old', [1, 0]);
+        const t = live(old.embedder, 2);
+        indexer!.schedule();
+        await until(() => old.gates.length === 1);
+        const next = gated('new', [0, 1]);
+        t.use(next.embedder);
+        old.gates[0]!.resolve();
+        await until(() => next.gates.length === 1);
+        expect(t.vectors.isFrom('new')).toBe(true);
+        expect(t.found([1, 0])).toEqual([]);
+        next.gates[0]!.resolve();
+        await until(() => next.gates.length === 2);
+        next.gates[1]!.resolve();
+        await indexer!.idle();
+        expect(old.gates).toHaveLength(1);
+        expect(t.vectors.pending()).toEqual([]);
+        expect(t.found([0, 1]).map((row) => row.similarity)).toEqual([1, 1]);
+    });
+
+    test('a change during a run keeps the batch when the model is the same', async () => {
+        const slow = gated('m', [1, 0]);
+        const t = live(slow.embedder);
+        indexer!.schedule();
+        await until(() => slow.gates.length === 1);
+        t.use(slow.embedder);
+        slow.gates[0]!.resolve();
+        await indexer!.idle();
+        expect(slow.gates).toHaveLength(1);
+        expect(t.vectors.pending()).toEqual([]);
+    });
+
+    test('does not wait for a pending backoff', async () => {
+        const broken: Embedder = { model: 'm', embed: () => Promise.reject(new Error('401')) };
+        const t = live(broken);
+        indexer!.schedule();
+        await indexer!.idle();
+        expect(t.logged).toHaveLength(1);
+        t.use(instant('m', [1, 0]));
+        await indexer!.idle();
+        expect(t.vectors.pending()).toEqual([]);
+    });
+
+    test('a failure of the replaced settings causes no backoff', async () => {
+        const old = gated('m', [1, 0]);
+        const t = live(old.embedder);
+        indexer!.schedule();
+        await until(() => old.gates.length === 1);
+        t.use(instant('m', [1, 0]));
+        old.gates[0]!.reject(new Error('401'));
+        await indexer!.idle();
+        expect(t.vectors.pending()).toEqual([]);
+        expect(t.logged).toEqual([]);
+    });
+
+    test('does nothing after stopping', async () => {
+        const slow = gated('m', [1, 0]);
+        const t = live(slow.embedder);
+        indexer!.stop();
+        t.use(slow.embedder);
+        await Bun.sleep(5);
+        expect(slow.gates).toHaveLength(0);
+    });
 });

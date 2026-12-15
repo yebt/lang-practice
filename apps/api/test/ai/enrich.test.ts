@@ -111,6 +111,7 @@ describe('POST /enrich', () => {
             status: 503,
             body: { error: { code: 'ai_disabled' } },
         });
-        expect(off.ai).toMatchObject({ isEnabled: false, model: null, embedder: null });
+        expect(off.ai.status('local')).toEqual({ isAiEnabled: false, model: null });
+        expect(off.ai.embedder('local')).toBeNull();
     });
 });

@@ -19,6 +19,10 @@ const MAX_K = 4096;
 export class SqliteVectorIndex implements VectorIndex {
     constructor(private readonly db: Database) {}
 
+    isFrom(model: string): boolean {
+        return getMeta(this.db, 'embedding_model') === model;
+    }
+
     nearest(userId: string, type: EmbeddableType, vector: Float32Array, limit: number) {
         const k = Math.min(Math.floor(limit), MAX_K);
         if (k < 1 || vector.length !== this.dimension()) return [];
@@ -52,7 +56,7 @@ export class SqliteVectorIndex implements VectorIndex {
 
     /** Vectors of another model are not comparable, so they are discarded. */
     useModel(model: string): void {
-        if (getMeta(this.db, 'embedding_model') === model) return;
+        if (this.isFrom(model)) return;
         this.db.transaction(() => {
             this.clear();
             setMeta(this.db, 'embedding_model', model);
