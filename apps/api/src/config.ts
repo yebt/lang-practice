@@ -32,6 +32,8 @@ export function readEnvFile(root = REPO_ROOT): EnvSource {
     return existsSync(path) ? parseEnv(readFileSync(path, 'utf8')) : {};
 }
 
+export type Config = ReturnType<typeof loadConfig>;
+
 export function loadConfig(source: EnvSource, root = REPO_ROOT) {
     const filled = Object.entries(source)
         .map(([name, value]) => [name, value?.trim()] as const)

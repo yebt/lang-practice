@@ -13,6 +13,8 @@ export interface KnowledgeStore {
 export type EmbeddableType = 'topic' | 'sense' | 'exercise';
 
 export interface VectorIndex {
+    /** Whether the stored vectors come from this model; those of another are not comparable. */
+    isFrom(model: string): boolean;
     /** Nearest live rows by cosine similarity (1 = identical), best first. */
     nearest(
         userId: string,

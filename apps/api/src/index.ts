@@ -1,18 +1,10 @@
-import { createAi } from './ai';
-import { createApp, MAX_SYNC_BYTES } from './app';
+import { MAX_SYNC_BYTES } from './app';
+import { compose } from './compose';
 import { loadConfig, readEnvFile } from './config';
-import { openDatabase } from './db/database';
-import { RowStore } from './db/row-store';
-import { createIndexer } from './vectors/indexer';
-import { SqliteVectorIndex } from './vectors/vector-index';
+import { LOCAL_USER_ID } from './ports';
 
 const config = loadConfig({ ...readEnvFile(), ...process.env });
-const db = openDatabase(config.databasePath);
-const vectors = new SqliteVectorIndex(db);
-const ai = createAi(config.ai);
-const indexer = createIndexer({ vectors, embedder: ai.embedder });
-const store = new RowStore(db, { vectors, onTextChange: () => indexer.schedule() });
-const app = createApp({ ...config, db, store, vectors, ai });
+const { app, db, ai, indexer } = compose(config);
 
 const server = Bun.serve({
     hostname: config.host,
@@ -24,7 +16,8 @@ const server = Bun.serve({
     fetch: (request) => app.fetch(request),
 });
 indexer.schedule();
-console.log(`Listening on ${server.url} (AI ${ai.isEnabled ? ai.model : 'disabled'})`);
+const { isAiEnabled, model } = ai.status(LOCAL_USER_ID);
+console.log(`Listening on ${server.url} (AI ${isAiEnabled ? model : 'disabled'})`);
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, async () => {

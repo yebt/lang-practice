@@ -1,6 +1,8 @@
 <script lang="ts">
+    import { href } from '../lib/route';
     import { connection } from '../lib/state/connection.svelte';
     import FieldError from './FieldError.svelte';
+    import Spinner from './Spinner.svelte';
 
     interface Props {
         label: string;
@@ -40,14 +42,19 @@
                 else onclick?.();
             }}
         >
-            {#if isBusy}<span class="spinner" aria-hidden="true"></span>{/if}
+            {#if isBusy}<Spinner />{/if}
             {isBusy ? busyLabel : label}
         </button>
         {#if isBusy && oncancel}
             <button class="button plain" type="button" onclick={oncancel}>Cancelar</button>
         {/if}
     </div>
-    {#if blocked}<p class="note" id={uid}>{blocked}</p>{/if}
+    {#if blocked}
+        <p class="note blocked">
+            <span id={uid}>{blocked}</span>
+            {#if connection.isKeyMissing}<a href={href.settings}>Añadir la clave en Ajustes</a>{/if}
+        </p>
+    {/if}
     <div role="status">
         {#if isBusy}<span class="visually-hidden">{busyLabel}</span>{/if}
         <FieldError message={isBusy ? null : error} />
@@ -59,22 +66,15 @@
         display: grid;
         gap: 0.375rem;
     }
-    .spinner {
-        width: 1rem;
-        height: 1rem;
-        border: 2px solid currentColor;
-        border-right-color: transparent;
-        border-radius: 50%;
-        animation: turn 0.9s linear infinite;
+    .blocked {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: 0.5rem;
     }
-    @keyframes turn {
-        to {
-            transform: rotate(1turn);
-        }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .spinner {
-            animation-duration: 4s;
-        }
+    .blocked a {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--target);
     }
 </style>

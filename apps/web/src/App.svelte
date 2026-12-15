@@ -12,6 +12,7 @@
     import Home from './screens/Home.svelte';
     import Mistakes from './screens/Mistakes.svelte';
     import Practice from './screens/Practice.svelte';
+    import Settings from './screens/Settings.svelte';
     import TopicDetail from './screens/TopicDetail.svelte';
     import Topics from './screens/Topics.svelte';
     import Vocabulary from './screens/Vocabulary.svelte';
@@ -25,6 +26,7 @@
         topics: 'Temas',
         topic: 'Tema',
         mistakes: 'Errores',
+        settings: 'Ajustes',
     };
     const NAV: { to: string; label: string; icon: IconName; screens: Route['screen'][] }[] = [
         { to: href.home, label: 'Inicio', icon: 'home', screens: ['home'] },
@@ -40,6 +42,7 @@
 
     const route = $derived(router.current);
     const isPractising = $derived(route.screen === 'practice');
+    const settingsCurrent = $derived(route.screen === 'settings' ? 'page' : undefined);
     let isFirstRoute = true;
 
     $effect(() => {
@@ -66,7 +69,17 @@
     {#if !isPractising}
         <header>
             <span class="brand">{APP_NAME}</span>
-            <SyncStatus />
+            <div class="header-end">
+                <SyncStatus />
+                <a
+                    class="header-settings"
+                    href={href.settings}
+                    aria-label={TITLES.settings}
+                    aria-current={settingsCurrent}
+                >
+                    <Icon name="settings" size={22} />
+                </a>
+            </div>
         </header>
         <nav aria-label="Principal">
             {#each NAV as item (item.to)}
@@ -79,6 +92,11 @@
                     <span class="nav-label">{item.label}</span>
                 </a>
             {/each}
+            <!-- Phones reach it from the header, so the bottom bar keeps four items. -->
+            <a class="nav-link nav-settings" href={href.settings} aria-current={settingsCurrent}>
+                <Icon name="settings" size={22} />
+                <span class="nav-label">{TITLES.settings}</span>
+            </a>
         </nav>
     {/if}
 
@@ -111,6 +129,8 @@
                 {#key route.topicId}
                     <TopicDetail topicId={route.topicId} kind={route.kind} />
                 {/key}
+            {:else if route.screen === 'settings'}
+                <Settings />
             {:else}
                 <Mistakes />
             {/if}
@@ -137,14 +157,35 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 1rem;
-        padding: env(safe-area-inset-top, 0px) 1rem 0;
+        gap: 0.75rem;
+        padding: env(safe-area-inset-top, 0px) 0.25rem 0 1rem;
         border-bottom: 1px solid var(--line);
     }
     .brand {
         font-weight: 700;
         font-size: 0.9375rem;
         white-space: nowrap;
+    }
+    .header-end {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        min-width: 0;
+    }
+    .header-settings {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: var(--target);
+        height: var(--target);
+        color: var(--text-soft);
+    }
+    .header-settings:focus-visible {
+        outline-offset: -3px;
+    }
+    .header-settings[aria-current] {
+        color: var(--text);
+        background: linear-gradient(var(--marker), var(--marker)) no-repeat center / 2rem 2rem;
     }
     main {
         min-width: 0;
@@ -182,6 +223,9 @@
     .nav-link[aria-current] .nav-label {
         background: var(--marker);
     }
+    .nav-settings {
+        display: none;
+    }
     .nav-label {
         padding-inline: 0.3em;
         line-height: 1.35;
@@ -206,6 +250,9 @@
         .brand {
             font-size: 1.0625rem;
         }
+        .header-settings {
+            display: none;
+        }
         nav {
             position: sticky;
             inset: 0 auto auto;
@@ -217,6 +264,7 @@
             background: none;
         }
         .nav-link {
+            display: grid;
             grid-template-columns: auto 1fr;
             justify-items: start;
             align-items: center;

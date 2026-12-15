@@ -1,4 +1,12 @@
-import type { Entry, Review, Sense, Topic } from '@lp/contracts';
+import type {
+    AiAction,
+    Entry,
+    ModelOption,
+    ModelSettings,
+    Review,
+    Sense,
+    Topic,
+} from '@lp/contracts';
 
 const base = { createdAt: 1, updatedAt: 1, deletedAt: null };
 
@@ -44,4 +52,30 @@ export const review = (id: string, itemId: string, over: Partial<Review> = {}): 
     responseMs: 10,
     reviewedAt: 1,
     ...over,
+});
+
+export const modelOption = (id: string): ModelOption => ({
+    id,
+    name: `Model ${id}`,
+    inputPrice: 1,
+    outputPrice: 2,
+    contextLength: 1000,
+});
+/** Chat models `a` (general) and `b`, embedding model `e`. */
+export const modelSettings = (
+    actionModels: Partial<Record<AiAction, string>> = {},
+): ModelSettings => ({
+    chatOptions: [modelOption('a'), modelOption('b')],
+    embeddingOptions: [modelOption('e')],
+    defaultModel: 'a',
+    actionModels: {
+        enrich: null,
+        topics: null,
+        words: null,
+        lesson: null,
+        variations: null,
+        explain: null,
+        ...actionModels,
+    },
+    embeddingModel: 'e',
 });

@@ -1,4 +1,12 @@
-import type { Coverage, Difficulty, GenerationKind, PartOfSpeech } from '@lp/contracts';
+import type {
+    AiAction,
+    Coverage,
+    Difficulty,
+    GenerationKind,
+    ModelOption,
+    PartOfSpeech,
+} from '@lp/contracts';
+import type { ModelKind } from './model-settings';
 
 /** `short` is the dictionary abbreviation shown in the page margin. */
 export const PARTS_OF_SPEECH: Record<PartOfSpeech, { name: string; short: string }> = {
@@ -37,6 +45,15 @@ export const KIND_OPTIONS = Object.entries(KINDS) as [
     { name: string; detail: string },
 ][];
 
+export const AI_ACTION_NAMES: Record<AiAction, string> = {
+    enrich: 'Completar palabras',
+    topics: 'Preparar temas',
+    words: 'Generar palabras',
+    lesson: 'Generar lecciones',
+    variations: 'Generar variaciones',
+    explain: 'Explicar errores',
+};
+
 /** The no-break space keeps the sign beside its figure. */
 export const percent = (ratio: number): string => `${Math.round(ratio * 100)}\u00a0%`;
 /** For the page margin, where there is no room for the space. */
@@ -45,7 +62,7 @@ export const compactPercent = (ratio: number): string => `${Math.round(ratio * 1
 export const plural = (count: number, one: string, many: string): string =>
     `${count} ${count === 1 ? one : many}`;
 
-const list = new Intl.ListFormat('es', { type: 'conjunction' });
+export const list = new Intl.ListFormat('es', { type: 'conjunction' });
 
 export function coverageMessage({ levels, recommended }: Coverage): string {
     if (!recommended) {
@@ -65,4 +82,30 @@ export function coverageMessage({ levels, recommended }: Coverage): string {
         }),
     );
     return `${names} ya ${covered.length === 1 ? 'está cubierto' : 'están cubiertos'}. ${next}`;
+}
+
+const dollars = new Intl.NumberFormat('es', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 4,
+});
+const integer = new Intl.NumberFormat('es');
+
+function price(amount: number | null): string {
+    if (amount === null) return 'sin precio fijo';
+    return amount === 0 ? 'gratis' : dollars.format(amount);
+}
+const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** One line for the price and another for the context, when it is known. */
+export function modelDetails(kind: ModelKind, model: ModelOption): string[] {
+    const input = price(model.inputPrice);
+    const output = price(model.outputPrice);
+    const isSingle = kind === 'embedding' || (input === output && !model.inputPrice);
+    const cost = isSingle ? capitalize(input) : `Entrada ${input}, salida ${output}`;
+    const hasPrice = Boolean(model.inputPrice || (!isSingle && model.outputPrice));
+    const lines = [hasPrice ? `${cost} por millón de tokens` : cost];
+    if (model.contextLength)
+        lines.push(`Contexto de ${integer.format(model.contextLength)} tokens`);
+    return lines;
 }

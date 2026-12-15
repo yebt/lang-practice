@@ -14,9 +14,11 @@ describe('status', () => {
     test('reports whether AI is available', async () => {
         const off = await createTestApp().app.request('/api/status');
         expect(statusSchema.parse(await off.json())).toEqual({ isAiEnabled: false, model: null });
-        const ai = { isEnabled: true, model: 'x/y', routes: () => new Hono() };
-        const on = await createTestApp({ ai }).app.request('/api/status');
-        expect(await on.json()).toEqual({ isAiEnabled: true, model: 'x/y' });
+        const current = { isAiEnabled: true, model: 'x/y' };
+        const { app } = createTestApp({ ai: { status: () => current, routes: () => new Hono() } });
+        expect(await (await app.request('/api/status')).json()).toEqual(current);
+        current.model = 'x/z';
+        expect(await (await app.request('/api/status')).json()).toEqual(current);
     });
 });
 
@@ -24,8 +26,7 @@ describe('errors', () => {
     const failing = (error: unknown) =>
         createTestApp({
             ai: {
-                isEnabled: true,
-                model: 'm',
+                status: () => ({ isAiEnabled: true, model: 'm' }),
                 routes: () =>
                     new Hono().post('/fail', () => {
                         throw error;
@@ -117,6 +118,20 @@ describe('origin rules', () => {
         expect(allowed.headers.get('access-control-allow-origin')).toBe('capacitor://localhost');
         const foreign = await preflight('https://evil.test');
         expect(foreign.headers.get('access-control-allow-origin')).toBeNull();
+    });
+
+    test('allowed origins may use every method of the settings', async () => {
+        const { app } = createTestApp();
+        for (const method of ['PUT', 'DELETE']) {
+            const response = await app.request('/api/settings/api-key', {
+                method: 'OPTIONS',
+                headers: {
+                    origin: 'http://localhost:5173',
+                    'access-control-request-method': method,
+                },
+            });
+            expect(response.headers.get('access-control-allow-methods')).toContain(method);
+        }
     });
 
     test('an error answer is still readable by an allowed origin', async () => {

@@ -3,14 +3,19 @@ import {
     errorResponseSchema,
     explainResponseSchema,
     generateResponseSchema,
+    modelSearchResponseSchema,
     resolveTopicResponseSchema,
+    settingsSchema,
     statusSchema,
     syncResponseSchema,
     type EnrichRequest,
     type ErrorCode,
     type ExplainRequest,
     type GenerateRequest,
+    type ModelSearchRequest,
+    type ModelSettings,
     type ResolveTopicRequest,
+    type SaveApiKeyRequest,
     type SyncRequest,
 } from '@lp/contracts';
 
@@ -33,6 +38,8 @@ interface Parser<T> {
     parse(value: unknown): T;
 }
 interface CallOptions {
+    /** POST when there is a body, GET otherwise. */
+    method?: 'PUT' | 'DELETE';
     timeoutMs?: number;
     signal?: AbortSignal | undefined;
 }
@@ -41,7 +48,7 @@ async function call<T>(
     path: string,
     schema: Parser<T>,
     body?: unknown,
-    { timeoutMs = TIMEOUT_MS, signal }: CallOptions = {},
+    { method, timeoutMs = TIMEOUT_MS, signal }: CallOptions = {},
 ): Promise<T> {
     const timeout = AbortSignal.timeout(timeoutMs);
     let response: Response;
@@ -49,8 +56,8 @@ async function call<T>(
     try {
         response = await fetch(BASE_URL + path, {
             signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+            method: method ?? (body === undefined ? 'GET' : 'POST'),
             ...(body !== undefined && {
-                method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(body),
             }),
@@ -85,6 +92,19 @@ export const api = {
     generate: (request: GenerateRequest, signal?: AbortSignal) =>
         call('/ai/generate', generateResponseSchema, request, ai(signal)),
     explain: (request: ExplainRequest) => call('/ai/explain', explainResponseSchema, request, ai()),
+    settings: () => call('/settings', settingsSchema),
+    saveApiKey: (request: SaveApiKeyRequest) =>
+        call('/settings/api-key', settingsSchema, request, { method: 'PUT' }),
+    removeApiKey: () => call('/settings/api-key', settingsSchema, undefined, { method: 'DELETE' }),
+    saveModels: (models: ModelSettings) =>
+        call('/settings/models', settingsSchema, models, { method: 'PUT' }),
+    searchModels: ({ kind, q }: ModelSearchRequest, signal: AbortSignal) =>
+        call(
+            `/settings/models/search?${new URLSearchParams({ kind, q })}`,
+            modelSearchResponseSchema,
+            undefined,
+            { signal },
+        ),
 };
 
 export const errorMessage = (error: unknown): string =>

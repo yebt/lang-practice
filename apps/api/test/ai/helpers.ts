@@ -1,7 +1,16 @@
-import { changesSchema, emptyChanges, TABLES } from '@lp/contracts';
-import type { Changes, Concept, Entry, Exercise, Review, Sense, Topic } from '@lp/contracts';
+import { AI_ACTIONS, changesSchema, emptyChanges, TABLES } from '@lp/contracts';
+import type {
+    AiAction,
+    Changes,
+    Concept,
+    Entry,
+    Exercise,
+    Review,
+    Sense,
+    Topic,
+} from '@lp/contracts';
 import { Hono } from 'hono';
-import { createAi } from '../../src/ai';
+import { type AiSettings, createAi } from '../../src/ai';
 import { AiError } from '../../src/ai/errors';
 import type { EmbeddableType, KnowledgeStore, VectorIndex } from '../../src/ports';
 
@@ -106,7 +115,14 @@ export class FakeStore implements KnowledgeStore {
 }
 
 export class FakeVectors implements VectorIndex {
-    constructor(private readonly rows: { type: EmbeddableType; id: string; vector: number[] }[]) {}
+    constructor(
+        private readonly rows: { type: EmbeddableType; id: string; vector: number[] }[],
+        private readonly model = 'test/embedding',
+    ) {}
+
+    isFrom(model: string) {
+        return model === this.model;
+    }
 
     nearest(_userId: string, type: EmbeddableType, vector: Float32Array, limit: number) {
         return this.rows
@@ -182,18 +198,39 @@ export interface HarnessOptions {
     embed?: (text: string) => number[];
     vectors?: { type: EmbeddableType; id: string; vector: number[] }[];
     apiKey?: string | null;
+    /** The model the stored vectors come from. */
+    indexedModel?: string;
 }
+
+export const aiSettings = (
+    over: {
+        apiKey?: string | null | undefined;
+        defaultModel?: string;
+        embeddingModel?: string;
+        actionModels?: Partial<Record<AiAction, string>>;
+    } = {},
+): AiSettings => ({
+    apiKey: over.apiKey === undefined ? 'sk-secret' : over.apiKey,
+    models: {
+        defaultModel: over.defaultModel ?? 'test/model',
+        embeddingModel: over.embeddingModel ?? 'test/embedding',
+        actionModels: {
+            ...(Object.fromEntries(AI_ACTIONS.map((action) => [action, null])) as Record<
+                AiAction,
+                null
+            >),
+            ...over.actionModels,
+        },
+    },
+});
 
 /** The AI routes mounted the way the core mounts them. */
 export function harness(options: HarnessOptions = {}) {
     const fake = fakeFetch(options.replies ?? [], options.embed);
     const store = new FakeStore(options.seed);
-    const ai = createAi({
-        apiKey: options.apiKey === undefined ? 'sk-secret' : options.apiKey,
-        model: 'test/model',
-        embeddingModel: 'test/embedding',
-        fetch: fake.fetch,
-    });
+    let settings = aiSettings({ apiKey: options.apiKey });
+    const ai = createAi({ settings: () => settings, fetch: fake.fetch });
+    const configure = (next: AiSettings) => void (settings = next);
     const app = new Hono<{ Variables: { userId: string } }>();
     app.use('*', async (c, next) => {
         c.set('userId', 'local');
@@ -201,7 +238,11 @@ export function harness(options: HarnessOptions = {}) {
     });
     app.route(
         '/api/ai',
-        ai.routes({ store, vectors: new FakeVectors(options.vectors ?? []), now: () => NOW }),
+        ai.routes({
+            store,
+            vectors: new FakeVectors(options.vectors ?? [], options.indexedModel),
+            now: () => NOW,
+        }),
     );
     app.onError((error, c) =>
         error instanceof AiError
@@ -216,7 +257,7 @@ export function harness(options: HarnessOptions = {}) {
         });
         return { status: response.status, body: (await response.json()) as any };
     };
-    return { ...fake, ai, store, post };
+    return { ...fake, ai, store, post, configure };
 }
 
 /** What the model was given, as parsed from the delimited data block. */

@@ -64,6 +64,16 @@ summarize(k: Knowledge, now: number): { due: number; fresh: number; learned: num
 Nodes are topics, concepts, entries, senses and exercises. Structural edges are derived from row references; semantic ones (`synonym`, `confusable`, `prerequisite`…) are rows in `edges`. Traversal uses a recursive CTE.
 Vectors find what the graph does not link: a topic requested with other words, or generated content that repeats existing content.
 
+## AI settings
+
+The learner sets the OpenRouter key and the models in the app; the environment only provides initial values.
+
+- Settings live in their own server table, per user, and never travel through `/api/sync`, so no client keeps a copy of the key. The API returns only its last four characters.
+- A key is checked with OpenRouter's `GET /key` before it replaces the previous one. Deleting the app key falls back to the environment key, if any.
+- Changes apply to the next request without a restart; a request in progress finishes with the settings it started with.
+- Each action (`enrich`, `topics`, `words`, `lesson`, `variations`, `explain`) uses its own model or follows the default. Embeddings use one model for everything, because vectors from different models cannot be compared; changing it rebuilds the index.
+- The key is stored unencrypted: an encryption key kept on the same disk would not protect it. The database file is readable only by its owner.
+
 ## Security
 
 No login yet, so the API binds to loopback by default. The key never leaves the server.

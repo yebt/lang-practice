@@ -7,7 +7,8 @@ export type Route =
     | { screen: 'practice'; lessonId: string }
     | { screen: 'topics' }
     | { screen: 'topic'; topicId: string; kind: GenerationKind }
-    | { screen: 'mistakes' };
+    | { screen: 'mistakes' }
+    | { screen: 'settings' };
 
 /** Hash addresses need no server rewrites, so they also work offline and inside Capacitor. */
 export const href = {
@@ -19,6 +20,7 @@ export const href = {
     topics: '#/temas',
     topic: (id: string, kind: GenerationKind = 'lesson') => `#/temas/${id}?tipo=${kind}`,
     mistakes: '#/errores',
+    settings: '#/ajustes',
 };
 
 export function parseRoute(hash: string): Route {
@@ -40,6 +42,8 @@ export function parseRoute(hash: string): Route {
         }
         case 'errores':
             return { screen: 'mistakes' };
+        case 'ajustes':
+            return { screen: 'settings' };
         default:
             return { screen: 'home' };
     }

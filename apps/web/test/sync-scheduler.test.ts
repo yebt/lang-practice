@@ -1,26 +1,6 @@
 import { expect, test } from 'bun:test';
-import { createSyncScheduler, type Timers } from '../src/lib/sync/sync-scheduler';
-
-/** Manual clock: `advance` fires due timers in order. */
-class FakeTimers implements Timers {
-    now = 0;
-    private nextId = 1;
-    private pending = new Map<number, { at: number; run: () => void }>();
-    set = (run: () => void, ms: number) => {
-        this.pending.set(this.nextId, { at: this.now + ms, run });
-        return this.nextId++;
-    };
-    clear = (id: number) => void this.pending.delete(id);
-    async advance(ms: number) {
-        this.now += ms;
-        for (const [id, timer] of [...this.pending]) {
-            if (timer.at > this.now) continue;
-            this.pending.delete(id);
-            timer.run();
-        }
-        await Bun.sleep(0);
-    }
-}
+import { createSyncScheduler } from '../src/lib/sync/sync-scheduler';
+import { FakeTimers } from './fake-timers';
 
 test('several writes in a row produce one debounced sync', async () => {
     const timers = new FakeTimers();

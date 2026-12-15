@@ -19,11 +19,14 @@ class Connection {
     sync = $state<'syncing' | 'synced' | 'offline' | 'failed'>('syncing');
     private status = $state<Status | null>(readCachedStatus());
 
+    /** The learner can solve this one in Ajustes. */
+    isKeyMissing = $derived(this.sync !== 'offline' && this.status?.isAiEnabled === false);
+
     /** Why AI actions are disabled, or null when they can be used. */
     aiBlockedReason = $derived.by(() => {
         if (this.sync === 'offline') return 'La IA necesita conexión con el servidor.';
         if (!this.status) return 'Comprobando si la IA está disponible.';
-        if (!this.status.isAiEnabled) return 'Falta la clave de OpenRouter en el servidor.';
+        if (this.isKeyMissing) return 'Falta la clave de OpenRouter.';
         return null;
     });
 
@@ -62,7 +65,7 @@ class Connection {
         void this.refreshStatus();
     }
 
-    private async refreshStatus() {
+    async refreshStatus() {
         try {
             this.status = await api.status();
             localStorage.setItem(STATUS_KEY, JSON.stringify(this.status));
