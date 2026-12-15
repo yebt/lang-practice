@@ -94,6 +94,9 @@
             error={aiError}
             oncancel={() => running?.abort()}
         />
+        <p class="note">
+            ¿Tienes contenido hecho con otra IA? <a href={href.import}>Impórtalo</a>
+        </p>
     </form>
 
     <section>

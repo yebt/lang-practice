@@ -27,9 +27,20 @@ La clave se guarda solo en el servidor, sin cifrar, en un archivo que solo tu us
 | | Sin clave o sin conexión | Con IA |
 |---|---|---|
 | Añadir palabras, practicar, ver errores | Sí | Sí |
+| Importar palabras y lecciones hechas con otra IA | Sí | Sí |
 | Completar significados de una palabra | No | Sí |
 | Generar palabras, lecciones y variaciones por tema | No | Sí |
 | Explicar por qué fallaste | Solo las ya guardadas | Sí |
+
+## Importar contenido de otra IA
+
+En **Temas** o **Vocabulario**, abre **Importar**:
+
+1. Copia el texto que te da la app y pégalo en otra IA, por ejemplo ChatGPT. Puedes indicar el tema, los niveles y qué incluir.
+2. Pega la respuesta, o elige el archivo `.json` o `.txt` donde la guardaste. También sirve una lista con una palabra por línea: `apple = manzana`.
+3. Revisa lo que se va a añadir, quita lo que no quieras y confirma. Lo que ya tenías se omite, y lo que no cumple las reglas de la app se muestra con el motivo, sin frenar el resto.
+
+Nada se guarda antes de confirmar, y todo funciona sin conexión ni clave.
 
 ## Configuración
 
@@ -56,7 +67,7 @@ Todas las variables son opcionales.
 | Carpeta | Contenido |
 |---|---|
 | `packages/contracts` | Esquemas compartidos (zod) |
-| `packages/engine` | Corrección, repaso y armado de lecciones; sin dependencias de red |
+| `packages/engine` | Corrección, repaso, armado de lecciones y reglas de los ejercicios; sin dependencias de red |
 | `apps/api` | Hono, SQLite, sqlite-vec y OpenRouter |
 | `apps/web` | Svelte, copia local en IndexedDB y PWA |
 

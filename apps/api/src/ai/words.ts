@@ -12,6 +12,7 @@ import {
     type Sense,
     type SenseDraft,
 } from '@lp/contracts';
+import { blankToNull, cleanList, textKey, uniqueBy } from '@lp/engine';
 import { z } from 'zod';
 import { isEnough, runBatches, splitBatches } from './batches';
 import { OutputRejected } from './completion';
@@ -28,7 +29,6 @@ import {
 import { RowLinks } from './links';
 import { WORDS_PROMPT } from './prompts';
 import { embedQuietly, nearestQuietly, SENSE_DUPLICATE_SIMILARITY } from './similarity';
-import { blankToNull, cleanList, textKey, uniqueBy } from './text';
 
 const MAX_EXISTING = 200;
 const MAX_SENSES_PER_WORD = 3;

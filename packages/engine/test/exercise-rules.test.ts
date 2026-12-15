@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { checkExercise } from '../../src/ai/exercise-rules';
+import { checkExercise, inspectExercise } from '../src';
 
 const base = { hint: null, options: null };
 const check = (raw: any) => checkExercise({ ...base, ...raw }, () => 0);
@@ -93,4 +93,31 @@ describe('multiple_choice', () => {
         expect(options).not.toEqual(['is', 'are', 'am']);
         expect([...options].sort()).toEqual(['am', 'are', 'is']);
     });
+});
+
+test('says why an exercise is rejected', () => {
+    const issueOf = (raw: object) => inspectExercise({ ...base, ...raw } as never, () => 0).issue;
+    expect(
+        issueOf({ type: 'translate_to_en', prompt: 'She is tall.', answers: ['Es alta.'] }),
+    ).toBe('language');
+    expect(issueOf({ type: 'fill_blank', prompt: '___ is ___ doctor.', answers: ['She'] })).toBe(
+        'gaps',
+    );
+    expect(issueOf({ type: 'fill_blank', prompt: 'She ___ a doctor.', answers: [' '] })).toBe(
+        'answers',
+    );
+    expect(
+        issueOf({ type: 'translate_to_en', prompt: 'Di "she is tall".', answers: ['She is tall'] }),
+    ).toBe('answer_in_prompt');
+    expect(
+        issueOf({
+            type: 'multiple_choice',
+            prompt: 'She ___ a doctor.',
+            options: ['is', 'are'],
+            answers: ['is'],
+        }),
+    ).toBe('options');
+    expect(
+        issueOf({ type: 'fill_blank', prompt: 'She ___ a doctor.', answers: ['is'] }),
+    ).toBeNull();
 });

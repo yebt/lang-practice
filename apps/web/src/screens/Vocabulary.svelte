@@ -58,6 +58,9 @@
                 Aquí verás tus palabras y frases. Cada una puede tener varios significados, como
                 <span lang="en">call</span>: «llamada» y «llamar».
             </p>
+            <p class="note">
+                ¿Ya tienes una lista? <a href={href.import}>Impórtala</a>
+            </p>
         </div>
     {:else}
         <div class="list">
@@ -106,6 +109,7 @@
                         ? plural(all.length, 'entrada', 'entradas')
                         : `${found.length} de ${plural(all.length, 'entrada', 'entradas')}`}
                 </p>
+                <p class="note"><a href={href.import}>Importar una lista de palabras</a></p>
             </div>
 
             {#if found.length === 0}
@@ -160,16 +164,16 @@
         width: 100%;
         max-width: 34rem;
     }
-    a:not(.button) {
+    li a {
         display: block;
         padding-block: 0.625rem 0.75rem;
         color: inherit;
         text-decoration: none;
     }
-    a:not(.button):focus-visible {
+    li a:focus-visible {
         outline-offset: -3px;
     }
-    a:not(.button):active {
+    li a:active {
         background: var(--line);
     }
     .word {
@@ -179,7 +183,7 @@
         overflow-wrap: anywhere;
     }
     @media (hover: hover) and (pointer: fine) {
-        a:not(.button):hover .word {
+        li a:hover .word {
             color: var(--ink);
             text-decoration: underline;
             text-underline-offset: 0.2em;

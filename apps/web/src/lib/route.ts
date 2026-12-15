@@ -7,6 +7,7 @@ export type Route =
     | { screen: 'practice'; lessonId: string }
     | { screen: 'topics' }
     | { screen: 'topic'; topicId: string; kind: GenerationKind }
+    | { screen: 'import' }
     | { screen: 'mistakes' }
     | { screen: 'settings' };
 
@@ -19,6 +20,7 @@ export const href = {
     practice: (lessonId: string) => `#/practica/${lessonId}`,
     topics: '#/temas',
     topic: (id: string, kind: GenerationKind = 'lesson') => `#/temas/${id}?tipo=${kind}`,
+    import: '#/importar',
     mistakes: '#/errores',
     settings: '#/ajustes',
 };
@@ -40,6 +42,8 @@ export function parseRoute(hash: string): Route {
             const kind = generationKindSchema.safeParse(query.get('tipo'));
             return { screen: 'topic', topicId: id, kind: kind.success ? kind.data : 'lesson' };
         }
+        case 'importar':
+            return { screen: 'import' };
         case 'errores':
             return { screen: 'mistakes' };
         case 'ajustes':

@@ -1,4 +1,11 @@
+export { blankToNull, cleanList, containsPhrase, textKey, uniqueBy } from './clean-text';
 export { computeCoverage } from './coverage';
+export {
+    checkExercise,
+    inspectExercise,
+    type ExerciseContent,
+    type ExerciseIssue,
+} from './exercise-rules';
 export { grade } from './grade';
 export { itemKey } from './item-key';
 export { buildLesson } from './lesson';

@@ -10,7 +10,7 @@ import {
     type ResolveTopicResponse,
     type Topic,
 } from '@lp/contracts';
-import { computeCoverage, slugify } from '@lp/engine';
+import { computeCoverage, slugify, textKey, uniqueBy } from '@lp/engine';
 import { z } from 'zod';
 import { OutputRejected } from './completion';
 import { rowFields, type AiContext } from './context';
@@ -18,7 +18,6 @@ import { AiError } from './errors';
 import { SYLLABUS_PROMPT } from './prompts';
 import { embedQuietly, nearestQuietly, TOPIC_MATCH_SIMILARITY } from './similarity';
 import { createSingleFlight } from './single-flight';
-import { textKey, uniqueBy } from './text';
 
 const MAX_TARGET = 20;
 const MAX_CONCEPTS = 15;

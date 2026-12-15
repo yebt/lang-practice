@@ -10,6 +10,7 @@
     import { vocabularyView } from './lib/state/vocabulary-view.svelte';
     import EntryEditor from './screens/EntryEditor.svelte';
     import Home from './screens/Home.svelte';
+    import Import from './screens/Import.svelte';
     import Mistakes from './screens/Mistakes.svelte';
     import Practice from './screens/Practice.svelte';
     import Settings from './screens/Settings.svelte';
@@ -25,6 +26,7 @@
         practice: 'Práctica',
         topics: 'Temas',
         topic: 'Tema',
+        import: 'Importar',
         mistakes: 'Errores',
         settings: 'Ajustes',
     };
@@ -36,7 +38,7 @@
             icon: 'book',
             screens: ['vocabulary', 'entry'],
         },
-        { to: href.topics, label: 'Temas', icon: 'topics', screens: ['topics', 'topic'] },
+        { to: href.topics, label: 'Temas', icon: 'topics', screens: ['topics', 'topic', 'import'] },
         { to: href.mistakes, label: 'Errores', icon: 'mistakes', screens: ['mistakes'] },
     ];
 
@@ -129,6 +131,8 @@
                 {#key route.topicId}
                     <TopicDetail topicId={route.topicId} kind={route.kind} />
                 {/key}
+            {:else if route.screen === 'import'}
+                <Import />
             {:else if route.screen === 'settings'}
                 <Settings />
             {:else}

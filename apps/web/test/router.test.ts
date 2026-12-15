@@ -16,6 +16,7 @@ test('reads screen, id and query from the hash', () => {
         kind: 'words',
     });
     expect(parseRoute('#/temas/t1?tipo=nope')).toMatchObject({ kind: 'lesson' });
+    expect(parseRoute('#/importar')).toEqual({ screen: 'import' });
     expect(parseRoute('#/errores')).toEqual({ screen: 'mistakes' });
     expect(parseRoute('#/ajustes')).toEqual({ screen: 'settings' });
 });

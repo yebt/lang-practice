@@ -11,12 +11,17 @@ import {
     type Sense,
     type Topic,
 } from '@lp/contracts';
-import { conceptMastery } from '@lp/engine';
+import {
+    checkExercise,
+    cleanList,
+    conceptMastery,
+    textKey,
+    type ExerciseContent,
+} from '@lp/engine';
 import { z } from 'zod';
 import { type Batch, isEnough, runBatches, splitBatches } from './batches';
 import { OutputRejected } from './completion';
 import { rowFields, type AiContext } from './context';
-import { checkExercise, type ExerciseContent } from './exercise-rules';
 import {
     Aliases,
     areCovered,
@@ -34,7 +39,6 @@ import {
     EXERCISE_DUPLICATE_SIMILARITY,
     nearestQuietly,
 } from './similarity';
-import { cleanList, textKey } from './text';
 
 const MASTERED = 0.8;
 const MAX_MASTERED = 20;

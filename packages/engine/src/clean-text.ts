@@ -1,4 +1,4 @@
-import { normalizeAnswer } from '@lp/engine';
+import { normalizeAnswer } from './text';
 
 /** Identity of a text for dedupe. Falls back to the raw text when it is only punctuation. */
 export const textKey = (text: string): string => normalizeAnswer(text) || text.trim().toLowerCase();

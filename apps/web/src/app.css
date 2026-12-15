@@ -419,3 +419,9 @@ input[type='checkbox'] {
         transition: background-color 100ms ease-out;
     }
 }
+
+/* A link inside a note is still a touch target. */
+.note > a {
+    display: inline-block;
+    padding-block: 0.625rem;
+}

@@ -7,11 +7,11 @@ import {
     type PartOfSpeech,
     type SenseDraft,
 } from '@lp/contracts';
+import { blankToNull, cleanList, textKey } from '@lp/engine';
 import { z } from 'zod';
 import { OutputRejected } from './completion';
 import type { AiContext } from './context';
 import { ENRICH_PROMPT } from './prompts';
-import { blankToNull, cleanList, textKey } from './text';
 
 const MAX_SENSES = 5;
 const MAX_TRANSLATIONS = 20;

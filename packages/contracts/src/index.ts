@@ -329,6 +329,139 @@ export const modelSearchResponseSchema = z.object({
     models: z.array(modelOptionSchema).max(30),
 });
 
+/**
+ * Content written outside the app, usually by a chat model following the template the app gives,
+ * and brought in by the learner as text or as a file. Read on the device, never sent as it is.
+ * Chat models are loose with details, so names may come in Spanish and optional fields be absent.
+ */
+export const IMPORT_FORMAT = 'cuaderno-ingles';
+export const IMPORT_VERSION = 1;
+
+const plainKey = (value: string): string =>
+    value
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '');
+
+const DIFFICULTY_ALIASES = new Map<string, Difficulty>([
+    ...(['facil', 'basico', 'basica', 'principiante', 'a1', 'a2'] as const).map(
+        (name) => [name, 'easy'] as const,
+    ),
+    ...(['medio', 'media', 'intermedio', 'intermedia', 'b1', 'b2'] as const).map(
+        (name) => [name, 'medium'] as const,
+    ),
+    ...(['dificil', 'avanzado', 'avanzada', 'c1', 'c2'] as const).map(
+        (name) => [name, 'hard'] as const,
+    ),
+]);
+const PART_OF_SPEECH_ALIASES = new Map<string, PartOfSpeech>([
+    ['sustantivo', 'noun'],
+    ['nombre', 'noun'],
+    ['n', 'noun'],
+    ['s', 'noun'],
+    ['verbo', 'verb'],
+    ['v', 'verb'],
+    ['adjetivo', 'adjective'],
+    ['adj', 'adjective'],
+    ['adverbio', 'adverb'],
+    ['adv', 'adverb'],
+    ['pronombre', 'pronoun'],
+    ['pron', 'pronoun'],
+    ['preposicion', 'preposition'],
+    ['prep', 'preposition'],
+    ['conjuncion', 'conjunction'],
+    ['conj', 'conjunction'],
+    ['determinante', 'determiner'],
+    ['articulo', 'determiner'],
+    ['article', 'determiner'],
+    ['det', 'determiner'],
+    ['interjeccion', 'interjection'],
+    ['interj', 'interjection'],
+    ['verbo_compuesto', 'phrasal_verb'],
+    ['verbo_frasal', 'phrasal_verb'],
+    ['modismo', 'idiom'],
+    ['frase', 'phrase'],
+    ['expresion', 'phrase'],
+    ['otro', 'other'],
+]);
+
+/** The known part of speech a name stands for, in English or Spanish; null for any other text. */
+export function readPartOfSpeech(name: string): PartOfSpeech | null {
+    const key = plainKey(name);
+    const known = partOfSpeechSchema.safeParse(key);
+    return known.success ? known.data : (PART_OF_SPEECH_ALIASES.get(key) ?? null);
+}
+
+const importDifficulty = z.preprocess((value) => {
+    if (typeof value !== 'string') return value ?? 'easy';
+    const key = plainKey(value);
+    return DIFFICULTY_ALIASES.get(key) ?? key;
+}, difficultySchema);
+/** A grammatical category the app does not know is kept as `other` instead of losing the word. */
+const importPartOfSpeech = z.preprocess(
+    (value) => (typeof value === 'string' && readPartOfSpeech(value)) || 'other',
+    partOfSpeechSchema,
+);
+const importText = z.string().trim().min(1).max(500);
+const importNote = z.preprocess((value) => value ?? null, z.string().max(4000).nullable());
+/** A single text where a list was expected is taken as a list of one. */
+const importList = z.preprocess(
+    (value) => (typeof value === 'string' ? [value] : (value ?? [])),
+    z.array(z.string().max(500)).max(50),
+);
+
+export const importConceptSchema = z.object({
+    label: z.string().trim().min(1).max(120),
+    difficulty: importDifficulty,
+});
+export const importSenseSchema = z.object({
+    partOfSpeech: importPartOfSpeech,
+    /** Spanish, preferred one first. */
+    translations: importList,
+    definition: importNote,
+    exampleEn: importNote,
+    exampleEs: importNote,
+    difficulty: importDifficulty,
+});
+export const importWordSchema = z.object({
+    english: importText,
+    /** Labels of the topic's concepts that the word teaches. */
+    concepts: importList,
+    senses: z.array(importSenseSchema).min(1).max(10),
+});
+export const importExerciseSchema = z.object({
+    type: z.preprocess(
+        (value) => (typeof value === 'string' ? plainKey(value) : value),
+        exerciseSchema.shape.type,
+    ),
+    prompt: importText,
+    hint: importNote,
+    answers: importList,
+    options: z.preprocess((value) => value ?? null, z.array(z.string().max(500)).nullable()),
+    concepts: importList,
+    isVariation: z.preprocess((value) => value ?? false, z.boolean()),
+});
+export const importLessonSchema = z.object({
+    title: z.preprocess((value) => value ?? null, z.string().trim().max(200).nullable()),
+    /** Of every exercise in it. */
+    difficulty: importDifficulty,
+    exercises: z.array(importExerciseSchema).min(1),
+});
+export const importTopicSchema = z.object({
+    name: z.string().trim().min(1).max(120),
+    concepts: z.array(importConceptSchema).default([]),
+    words: z.array(importWordSchema).default([]),
+    lessons: z.array(importLessonSchema).default([]),
+});
+export const importFileSchema = z.object({
+    format: z.literal(IMPORT_FORMAT).default(IMPORT_FORMAT),
+    version: z.literal(IMPORT_VERSION).default(IMPORT_VERSION),
+    topics: z.array(importTopicSchema),
+});
+
 export const errorCodeSchema = z.enum([
     'validation',
     'not_found',
@@ -384,6 +517,12 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type SaveApiKeyRequest = z.infer<typeof saveApiKeyRequestSchema>;
 export type ModelSearchRequest = z.infer<typeof modelSearchRequestSchema>;
 export type ModelSearchResponse = z.infer<typeof modelSearchResponseSchema>;
+export type ImportConcept = z.infer<typeof importConceptSchema>;
+export type ImportWord = z.infer<typeof importWordSchema>;
+export type ImportExercise = z.infer<typeof importExerciseSchema>;
+export type ImportLesson = z.infer<typeof importLessonSchema>;
+export type ImportTopic = z.infer<typeof importTopicSchema>;
+export type ImportFile = z.infer<typeof importFileSchema>;
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
 /** Works in insecure contexts (phone over LAN http), where `crypto.randomUUID` is missing. */

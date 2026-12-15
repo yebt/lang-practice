@@ -51,6 +51,8 @@ computeCoverage(topicId: string, kind: GenerationKind, k: Knowledge): Coverage
 buildLesson(o: { mode: LessonMode; topicId: string | null; size: number; now: number;
                  random: () => number }, k: Knowledge): ItemRef[]
 summarize(k: Knowledge, now: number): { due: number; fresh: number; learned: number; accuracy: number | null }
+inspectExercise(raw: ExerciseContent, random: () => number):   // the rules of a valid exercise
+    { content: ExerciseContent; issue: null } | { content: null; issue: ExerciseIssue }
 ```
 
 - **Ambiguity label**: for `en_es`, `label` is the part of speech (Spanish name) only when the entry has senses with different parts of speech; if two senses share it, the definition goes in `hint`. For `es_en`, show it when that Spanish text belongs to senses with different parts of speech.
@@ -68,9 +70,21 @@ Vectors find what the graph does not link: a topic requested with other words, o
 
 ## AI requests
 
-- **Reasoning**: many models reason at length by default, which the learner spends waiting. Each request asks for the `low` effort, or the closest the model accepts according to OpenRouter's model list; not `none` when there is a choice, because a wrong exercise teaches something wrong. Without that list the request goes out as it is.
+- **Reasoning**: many models reason at length by default, which the learner spends waiting. Each request asks for the `low` effort, or the closest the model accepts according to OpenRouter's model list; not `none` when there is a choice, because a wrong exercise teaches something wrong. A model whose reasoning is off by default gets nothing, since any request would turn it on. Without that list the request goes out as it is.
 - **Batches**: from 6 items on, words and exercises are written by two requests at once, each with its own half of the concepts because neither sees the other's output. A single concept stays in one request. If one fails, what the other wrote is used.
 - **Log**: every call prints one line with action, model, time, tokens and outcome. Never the key, the prompts or the learner's text.
+
+## Import
+
+The learner asks another AI for content with a prompt the app writes, and brings the answer back as text or as a file (`#/importar`). Everything happens on the device, so it works offline and without a key.
+
+- The format is `importFileSchema` in `packages/contracts`: `{ format: "cuaderno-ingles", version: 1, topics: [{ name, concepts, words, lessons }] }`. The prompt embeds the format, the exercise rules and one example; a test imports that example and expects no warning.
+- Reading is forgiving with the wrapping (code fences, text around the JSON, trailing commas, typographic quotes, a missing envelope, Spanish names for levels and parts of speech) and strict with the content. A plain list, `english = español` per line, is also accepted. Text that is cut off or is not JSON is reported with what to do; it is never repaired by guessing.
+- Exercises pass through `inspectExercise`, the same rules the API applies to generated ones. Invalid items are listed with their reason and do not block the rest.
+- Nothing is stored before the preview is confirmed. The plan is pure (`planImport`): topics are reused by slug, concepts by label inside the topic, entries by their English text; a meaning or exercise the learner already has is only linked to the topic. It becomes one local write, synced like any other edit, and it can be undone with tombstones.
+- A new concept gets as `targetWords` the words imported for it, and as `targetExercises` the exercises imported for it, with a minimum of 3; existing concepts keep their targets.
+- Imported rows use the existing `source` values (`ai` for the JSON format, `manual` for a plain list), so older cached clients accept them.
+- Imported text is untrusted: size and counts are limited, it is only ever rendered as text, and its keys are never used to index objects.
 
 ## AI settings
 
