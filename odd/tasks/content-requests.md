@@ -5,7 +5,7 @@
 **Branch**: `feature/content-requests`. Delivery `exception-ok`; the user asked for pushes to `main` when work is finished. RDD off.
 
 ## Tasks
-- [ ] C1 Import: template, parser, preview and screen; works offline (delegated)
+- [x] C1 Import: template, parser, preview and screen; works offline (delegated)
 - [ ] C2 API: persistent queue of content orders, worker, retry and cancel (delegated)
 - [ ] C3 Web: topic view without generation, prepare screen, queue screen, offline outbox (delegated)
 - [ ] C4 API: change proposals for a topic from a free-text request (delegated)
@@ -32,3 +32,4 @@
 7. Choosing or using a slow model says how long it usually takes, from measured times; without measurements, a free model says that it may take longer.
 
 ## Progress and evidence
+- C1: d2d6382 (delegated), rebased on the faster-generation work. RED observed. `bun test` 558 pass, typecheck, format and build clean; import browser script 8/8 (paste, reimport, file, offline, undo, malformed, clipboard fallback, 360px and desktop in both themes), re-run by the parent on the combined code. Not tested: real phones; ChatGPT output beyond the realistic samples in the tests.
