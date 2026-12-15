@@ -1,0 +1,13 @@
+{
+    "name": "@lp/engine",
+    "private": true,
+    "type": "module",
+    "exports": "./src/index.ts",
+    "scripts": {
+        "typecheck": "tsc -p ."
+    },
+    "dependencies": {
+        "@lp/contracts": "workspace:*",
+        "ts-fsrs": "^6.0.1"
+    }
+}

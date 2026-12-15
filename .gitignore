@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+data/
+.codegraph/
+.atl/
+test-results/
+android/
+ios/

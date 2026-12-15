@@ -1,0 +1,69 @@
+# Architecture
+
+Local-first: the browser (later a Capacitor shell) owns a full copy of the data and practises without a network. The API stores the durable copy, the vectors and the graph, and is the only holder of the OpenRouter key.
+
+```
+apps/web   Svelte 5 + Dexie (IndexedDB)  ──sync──▶  apps/api   Hono + SQLite + sqlite-vec ──▶ OpenRouter
+     └──────────── packages/engine (pure TS: grading, scheduling, lessons) ────────────┘
+                   packages/contracts (zod schemas; single source of truth)
+```
+
+## Decisions
+
+| Decision | Reason |
+|---|---|
+| Practise *senses*, not words | `call` (noun) and `call` (verb) are remembered separately. |
+| Scheduling state is replayed from `reviews` | Reviews are the only truth, so two devices can never disagree on a card. |
+| Last write wins per row by `updatedAt`, tombstones for deletes | Enough for one person on several devices. |
+| One SQLite file: rows, vectors, edges | No services to run; `apps/api/src/ports.ts` isolates it for a later move. |
+| Grading is local and deterministic | Feedback must be immediate and work offline. AI only explains. |
+| `user_id` on every server table | Login can be added without a data migration. |
+| Svelte instead of React | Compiled, small runtime; plain DOM inside Capacitor. |
+| TypeScript 6 | `svelte-check` 4.8 does not accept TypeScript 7.0. |
+
+## Sync
+
+`POST /api/sync` sends dirty rows and receives every row with `rev > cursor`.
+
+- Each accepted write gets the next server `rev`. An incoming row wins only if its `updatedAt` is greater than the stored one.
+- A rejected row makes the server bump the stored row's `rev`, so the losing client receives the winner.
+- An identical `updatedAt` is an idempotent replay: no write, no bump.
+- `serverId` identifies the database. On mismatch the server answers from cursor 0 and the client marks all its rows dirty, so a lost server database is rebuilt from the client.
+- The client clears a dirty mark only if the row did not change while the request was in flight, and never overwrites a dirty row with an older one.
+
+## Engine API (`@lp/engine`)
+
+```ts
+itemKey(ref: ItemRef): string                      // 'sense:<id>:en_es'
+normalizeAnswer(text: string): string
+slugify(text: string): string
+interface Knowledge extends Changes {}             // live rows; same shape as a store snapshot
+interface Question { ref: ItemRef; prompt: string; label: string | null; hint: string | null;
+                     instruction: string; options: string[] | null; expected: string[] }
+buildQuestion(ref: ItemRef, k: Knowledge): Question | null     // null if the item no longer exists
+grade(answer: string, q: Question): { verdict: Verdict; expected: string[] }
+interface CardState { key: string; ref: ItemRef; due: number; stability: number; difficulty: number;
+                      reps: number; lapses: number; retrievability: number }
+replayCards(reviews: Review[], now: number): Map<string, CardState>
+conceptMastery(k: Knowledge): Map<string, number>              // 0..1, BKT
+computeCoverage(topicId: string, kind: GenerationKind, k: Knowledge): Coverage
+buildLesson(o: { mode: LessonMode; topicId: string | null; size: number; now: number;
+                 random: () => number }, k: Knowledge): ItemRef[]
+summarize(k: Knowledge, now: number): { due: number; fresh: number; learned: number; accuracy: number | null }
+```
+
+- **Ambiguity label**: for `en_es`, `label` is the part of speech (Spanish name) only when the entry has senses with different parts of speech; if two senses share it, the definition goes in `hint`. For `es_en`, show it when that Spanish text belongs to senses with different parts of speech.
+- **Synonyms**: for `es_en`, every entry having that translation with the same part of speech is accepted.
+- **Verdict**: normalization ignores case, accents, punctuation, spacing, English contractions, a leading `to` on verbs and leading articles. One typo in words of 5+ letters is `almost`, unless the typed word is another known word or the item practises grammar (exercises), where it is `wrong`.
+- **FSRS rating**: wrong → Again, almost → Hard, correct → Good, overridden → Good. Fuzz is off so replays are identical.
+- **Lesson mix**: overdue by lowest retrievability, then weak concepts and graph neighbours of recent failures, then new items; interleaved so the same entry or concept is not consecutive.
+- **Coverage**: per difficulty, `min(existing, target)` summed over concepts, divided by the target total. Covered at 0.9. `variations` counts only exercises with `isVariation`. A level without targets is covered; a topic without concepts has ratio 0.
+
+## Knowledge graph
+
+Nodes are topics, concepts, entries, senses and exercises. Structural edges are derived from row references; semantic ones (`synonym`, `confusable`, `prerequisite`…) are rows in `edges`. Traversal uses a recursive CTE.
+Vectors find what the graph does not link: a topic requested with other words, or generated content that repeats existing content.
+
+## Security
+
+No login yet, so the API binds to loopback by default. The key never leaves the server.

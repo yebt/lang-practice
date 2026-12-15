@@ -1,0 +1,24 @@
+{
+    "name": "language-practice",
+    "private": true,
+    "type": "module",
+    "workspaces": [
+        "packages/*",
+        "apps/*"
+    ],
+    "scripts": {
+        "dev": "bun run --filter '@lp/*' dev",
+        "build": "bun run --filter '@lp/web' build",
+        "start": "bun run --cwd apps/api start",
+        "test": "bun test",
+        "typecheck": "bun run --filter '@lp/*' typecheck",
+        "format": "prettier --write .",
+        "format:check": "prettier --check ."
+    },
+    "devDependencies": {
+        "@types/bun": "latest",
+        "prettier": "^3.0.0",
+        "prettier-plugin-svelte": "latest",
+        "typescript": "^6.0.0"
+    }
+}
