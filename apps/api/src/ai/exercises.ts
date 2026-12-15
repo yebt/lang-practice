@@ -1,0 +1,320 @@
+import {
+    emptyChanges,
+    exerciseSchema,
+    newId,
+    type Changes,
+    type Concept,
+    type Difficulty,
+    type Exercise,
+    type GenerateRequest,
+    type Sense,
+    type Topic,
+} from '@lp/contracts';
+import { conceptMastery } from '@lp/engine';
+import { z } from 'zod';
+import { OutputRejected } from './completion';
+import { rowFields, type AiContext } from './context';
+import { checkExercise, type ExerciseContent } from './exercise-rules';
+import {
+    Aliases,
+    focusConcepts,
+    isEnough,
+    requireTopic,
+    SPARE_ITEMS,
+    type GenerationJob,
+    type GenerationOutcome,
+} from './generation';
+import { LESSON_PROMPT, VARIATIONS_PROMPT } from './prompts';
+import {
+    cosineSimilarity,
+    embedQuietly,
+    EXERCISE_DUPLICATE_SIMILARITY,
+    nearestQuietly,
+} from './similarity';
+import { cleanList, textKey } from './text';
+
+const MASTERED = 0.8;
+const MAX_MASTERED = 20;
+const MAX_VOCABULARY = 40;
+const MAX_SOURCES = 20;
+const MAX_EXISTING = 60;
+const NEAREST_EXERCISES = 5;
+/** From this size on, a lesson with a single type of exercise is sent back. */
+const MIN_COUNT_TO_MIX = 4;
+
+const LEVEL_NAMES: Record<Difficulty, string> = {
+    easy: 'fácil',
+    medium: 'intermedio',
+    hard: 'difícil',
+};
+
+const outputSchema = z.object({
+    exercises: z.array(
+        z.object({
+            type: exerciseSchema.shape.type,
+            prompt: z.string(),
+            hint: z.string().nullable(),
+            answers: z.array(z.string()),
+            options: z.array(z.string()).nullable(),
+            concepts: z.array(z.string()),
+            senses: z.array(z.string()),
+            variationOf: z.string().nullable(),
+        }),
+    ),
+});
+type RawExercise = z.infer<typeof outputSchema>['exercises'][number];
+
+interface Draft {
+    content: ExerciseContent;
+    concepts: string[];
+    senses: string[];
+    variationOf: string | null;
+}
+
+/** `lesson` teaches what the syllabus still misses; `variations` recombine what is mastered. */
+export async function generateExercises(job: GenerationJob): Promise<GenerationOutcome> {
+    const { ctx, userId, request, signal, rejected } = job;
+    const isVariation = request.kind === 'variations';
+    const before = ctx.store.snapshot(userId);
+    const topic = requireTopic(before, request.topicId);
+    const { anchors, mastered } = isVariation
+        ? variationConcepts(request, before)
+        : { anchors: focusConcepts(request, before), mastered: [] };
+
+    const concepts = new Aliases('c', [...anchors, ...mastered]);
+    const senses = new Aliases('s', pickVocabulary(request, before));
+    const sources = new Aliases('x', isVariation ? pickSources(concepts.rows, before) : []);
+    const listed = concepts.describe(({ label }) => ({ label }));
+    const entries = new Map(before.entries.map((entry) => [entry.id, entry.english]));
+
+    const drafts = await ctx.complete({
+        name: 'exercises',
+        schema: outputSchema,
+        system: isVariation ? VARIATIONS_PROMPT : LESSON_PROMPT,
+        data: {
+            topic: topic.name,
+            difficulty: request.difficulty,
+            count: request.count + SPARE_ITEMS,
+            ...(isVariation
+                ? {
+                      topicConcepts: listed.slice(0, anchors.length),
+                      masteredConcepts: listed.slice(anchors.length),
+                      sources: sources.describe(({ prompt, answers }) => ({
+                          prompt,
+                          answer: answers[0]!,
+                      })),
+                  }
+                : { concepts: listed }),
+            vocabulary: senses.describe((sense) => ({
+                english: entries.get(sense.entryId)!,
+                spanish: sense.translations.slice(0, 3),
+            })),
+            existing: cleanList([
+                ...rejected,
+                ...existingExercises(before, topic.id, new Set(sources.rows.map(({ id }) => id))),
+            ]),
+        },
+        signal,
+        check: (output, isFinal) => checkDrafts(output.exercises, request, ctx.random, isFinal),
+    });
+    const vectors = await embedQuietly(
+        ctx,
+        drafts.map((draft) => describeExercise(draft.content)),
+    );
+
+    // From here to `apply` there must be no await: the plan depends on this snapshot.
+    const k = ctx.store.snapshot(userId);
+    requireTopic(k, topic.id);
+    const { fresh, duplicates } = dropDuplicates(ctx, userId, drafts, vectors, k);
+    const kept = fresh.slice(0, request.count);
+    if (kept.length === 0) return { changes: null, lessonId: null, duplicates };
+
+    const now = ctx.now();
+    const changes = emptyChanges();
+    for (const draft of kept) {
+        const conceptIds = concepts.resolve(draft.concepts, k.concepts);
+        const exercise: Exercise = {
+            ...rowFields(newId(), now),
+            ...draft.content,
+            difficulty: request.difficulty,
+            topicIds: topicsOf(topic, conceptIds, k),
+            conceptIds,
+            senseIds: senses.resolve(draft.senses, k.senses),
+            isVariation,
+            source: 'ai',
+        };
+        changes.exercises.push(exercise);
+        const [sourceId] = sources.resolve([draft.variationOf ?? ''], k.exercises);
+        if (!sourceId) continue;
+        changes.edges.push({
+            ...rowFields(newId(), now),
+            fromType: 'exercise',
+            fromId: exercise.id,
+            toType: 'exercise',
+            toId: sourceId,
+            relation: 'variation_of',
+        });
+    }
+    const lessonId = newId();
+    const suffix = isVariation
+        ? `variaciones, ${LEVEL_NAMES[request.difficulty]}`
+        : LEVEL_NAMES[request.difficulty];
+    changes.lessons.push({
+        ...rowFields(lessonId, now),
+        title: `${topic.name.slice(0, 400)} (${suffix})`,
+        mode: 'topic',
+        topicId: topic.id,
+        items: changes.exercises.map(({ id }) => ({
+            itemType: 'exercise',
+            itemId: id,
+            direction: 'none',
+        })),
+        completedAt: null,
+    });
+    ctx.store.apply(userId, changes);
+    return { changes, lessonId, duplicates };
+}
+
+/**
+ * Every variation needs an anchor in the requested topic, or it would not count for it: its
+ * mastered concepts when there are any, otherwise the ones of the requested level.
+ */
+function variationConcepts(
+    request: GenerateRequest,
+    k: Changes,
+): { anchors: Concept[]; mastered: Concept[] } {
+    const mastery = conceptMastery(k);
+    const mastered = k.concepts
+        .filter((concept) => (mastery.get(concept.id) ?? 0) >= MASTERED)
+        .sort((a, b) => mastery.get(b.id)! - mastery.get(a.id)!);
+    const focus = focusConcepts(request, k);
+    const masteredIds = new Set(mastered.map((concept) => concept.id));
+    const anchors =
+        [
+            focus.filter((concept) => masteredIds.has(concept.id)),
+            mastered.filter(
+                (concept) =>
+                    concept.topicId === request.topicId &&
+                    concept.difficulty === request.difficulty,
+            ),
+        ].find((concepts) => concepts.length > 0) ?? focus;
+    const anchorIds = new Set(anchors.map((concept) => concept.id));
+    return {
+        anchors,
+        mastered: mastered.filter((concept) => !anchorIds.has(concept.id)).slice(0, MAX_MASTERED),
+    };
+}
+
+/** Lessons prefer words of the topic; variations, words of that level answered well before. */
+function pickVocabulary({ topicId, kind, difficulty }: GenerateRequest, k: Changes): Sense[] {
+    const entryIds = new Set(k.entries.map((entry) => entry.id));
+    const senses = k.senses.filter((sense) => entryIds.has(sense.entryId));
+    const ofLevel = senses.filter((sense) => sense.difficulty === difficulty);
+    if (kind === 'variations') {
+        const answeredWell = new Set(
+            k.reviews
+                .filter((review) => review.verdict !== 'wrong' || review.isOverridden)
+                .map((review) => review.itemId),
+        );
+        const known = ofLevel.filter((sense) => answeredWell.has(sense.id));
+        return (known.length > 0 ? known : ofLevel).slice(0, MAX_VOCABULARY);
+    }
+    const ofTopic = senses.filter((sense) => sense.topicIds.includes(topicId));
+    return [...new Set([...ofTopic, ...ofLevel])].slice(0, MAX_VOCABULARY);
+}
+
+function pickSources(concepts: Concept[], k: Changes): Exercise[] {
+    const ids = new Set(concepts.map((concept) => concept.id));
+    return k.exercises
+        .filter((exercise) => exercise.conceptIds.some((id) => ids.has(id)))
+        .slice(0, MAX_SOURCES);
+}
+
+function existingExercises(k: Changes, topicId: string, listed: Set<string>): string[] {
+    return k.exercises
+        .filter((exercise) => exercise.topicIds.includes(topicId) && !listed.has(exercise.id))
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, MAX_EXISTING)
+        .map(describeExercise);
+}
+
+/** Same text the core indexes for an exercise, so vectors are comparable. */
+const describeExercise = ({ prompt, answers }: Pick<Exercise, 'prompt' | 'answers'>): string =>
+    `${prompt}: ${answers[0]}`;
+
+function checkDrafts(
+    raw: RawExercise[],
+    request: GenerateRequest,
+    random: () => number,
+    isFinal: boolean,
+): Draft[] {
+    const drafts = raw.flatMap((exercise): Draft[] => {
+        const content = checkExercise(exercise, random);
+        return content ? [{ ...exercise, content }] : [];
+    });
+    const issues: string[] = [];
+    if (drafts.length === 0 || !isEnough(drafts.length, request)) {
+        issues.push(
+            `Only ${drafts.length} of ${raw.length} exercises follow the rules: one ___ in fill_blank, 3 or 4 different options with a single correct one, prompts without the answer, and the right language on each side.`,
+        );
+    }
+    const types = new Set(drafts.map((draft) => draft.content.type));
+    if (request.count >= MIN_COUNT_TO_MIX && types.size === 1) {
+        issues.push('Mix the four exercise types.');
+    }
+    if (issues.length > 0 && (!isFinal || drafts.length === 0)) throw new OutputRejected(issues);
+    return drafts;
+}
+
+/** A prompt alone is not an identity: "Elige la forma correcta" has many different answers. */
+const identities = ({ prompt, answers }: Pick<Exercise, 'prompt' | 'answers'>): string[] =>
+    answers.map((answer) => `${textKey(prompt)}|${textKey(answer)}`);
+
+function dropDuplicates(
+    ctx: AiContext,
+    userId: string,
+    drafts: Draft[],
+    vectors: Float32Array[] | null,
+    k: Changes,
+): { fresh: Draft[]; duplicates: string[] } {
+    const seen = new Set(k.exercises.flatMap(identities));
+    const typeById = new Map(k.exercises.map((exercise) => [exercise.id, exercise.type]));
+    const accepted: { type: Exercise['type']; vector: Float32Array }[] = [];
+    const fresh: Draft[] = [];
+    const duplicates: string[] = [];
+
+    drafts.forEach((draft, index) => {
+        const { type } = draft.content;
+        const keys = identities(draft.content);
+        const vector = vectors?.[index];
+        // The same sentence in another type practises something else, so types must match.
+        const isNear =
+            vector !== undefined &&
+            (accepted.some(
+                (other) =>
+                    other.type === type &&
+                    cosineSimilarity(other.vector, vector) >= EXERCISE_DUPLICATE_SIMILARITY,
+            ) ||
+                nearestQuietly(ctx, userId, 'exercise', vector, NEAREST_EXERCISES).some(
+                    ({ id, similarity }) =>
+                        typeById.get(id) === type && similarity >= EXERCISE_DUPLICATE_SIMILARITY,
+                ));
+        if (isNear || keys.some((key) => seen.has(key))) {
+            duplicates.push(describeExercise(draft.content));
+            return;
+        }
+        for (const key of keys) seen.add(key);
+        if (vector) accepted.push({ type, vector });
+        fresh.push(draft);
+    });
+    return { fresh, duplicates };
+}
+
+/** A variation that combines topics counts for all of them. */
+function topicsOf(topic: Topic, conceptIds: string[], k: Changes): string[] {
+    const live = new Set(k.topics.map((row) => row.id));
+    const ofConcepts = k.concepts
+        .filter((concept) => conceptIds.includes(concept.id) && live.has(concept.topicId))
+        .map((concept) => concept.topicId);
+    return [...new Set([topic.id, ...ofConcepts])];
+}
