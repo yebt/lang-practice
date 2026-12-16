@@ -39,3 +39,12 @@ test('accepting the answer on screen recovers the item', () => {
     ]);
     expect(groupMistakes([accepted])).toEqual([]);
 });
+
+test('only a later lesson recovers a mistake, not the retry inside its own lesson', () => {
+    const failed = review('1', 'a', { ...wrong, lessonId: 'l1', reviewedAt: 1 });
+    const retried = review('2', 'a', { lessonId: 'l1', reviewedAt: 2 });
+    const almost = review('3', 'a', { verdict: 'almost', lessonId: 'l1', reviewedAt: 3 });
+    const later = review('4', 'a', { verdict: 'almost', lessonId: 'l2', reviewedAt: 4 });
+    expect(groupMistakes([failed, retried, almost])).toMatchObject([{ isRecovered: false }]);
+    expect(groupMistakes([failed, retried, later])).toMatchObject([{ isRecovered: true }]);
+});

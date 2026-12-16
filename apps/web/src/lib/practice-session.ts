@@ -1,6 +1,6 @@
 import type { ItemRef, Review } from '@lp/contracts';
 import { itemKey } from '@lp/engine';
-import { isMistake } from './mistakes';
+import { groupMistakes, isMistake } from './mistakes';
 
 export interface Step {
     ref: ItemRef;
@@ -12,6 +12,7 @@ export interface Step {
 export interface LessonResult {
     answered: number;
     correct: number;
+    /** First answers that were wrong and are still to review. */
     mistakes: Review[];
 }
 
@@ -44,8 +45,12 @@ export function nextStep(items: ItemRef[], reviews: Review[]): Step | null {
 export function lessonResult(items: ItemRef[], reviews: Review[]): LessonResult {
     const attempts = attemptsByItem(reviews);
     const first = uniqueItems(items).flatMap((ref) => attempts.get(itemKey(ref))?.[0] ?? []);
-    const mistakes = first.filter(isMistake);
-    return { answered: first.length, correct: first.length - mistakes.length, mistakes };
+    const failed = first.filter(isMistake);
+    const recovered = new Set(
+        groupMistakes(reviews).flatMap((group) => (group.isRecovered ? group.key : [])),
+    );
+    const mistakes = failed.filter((review) => !recovered.has(itemKey(review)));
+    return { answered: first.length, correct: first.length - failed.length, mistakes };
 }
 
 function uniqueItems(items: ItemRef[]): ItemRef[] {

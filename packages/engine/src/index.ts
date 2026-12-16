@@ -11,6 +11,7 @@ export { itemKey } from './item-key';
 export { buildLesson } from './lesson';
 export { conceptMastery } from './mastery';
 export { buildQuestion } from './question';
+export { recovers } from './reviews';
 export { replayCards } from './schedule';
 export { summarize } from './summary';
 export { normalizeAnswer, slugify } from './text';

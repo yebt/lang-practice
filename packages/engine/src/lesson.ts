@@ -1,9 +1,9 @@
-import { DIFFICULTIES, type ItemRef } from '@lp/contracts';
+import { DIFFICULTIES, type ItemRef, type Review } from '@lp/contracts';
 import { interleave } from './interleave';
 import { itemKey } from './item-key';
 import { listPracticeItems, type PracticeItem } from './practice-items';
 import { relationStrengths } from './related-items';
-import { inOrder, isSuccess } from './reviews';
+import { inOrder, isSuccess, recovers } from './reviews';
 import { replayCards } from './schedule';
 import type { Knowledge, LessonOptions } from './types';
 
@@ -65,12 +65,17 @@ function pickAdaptively(items: PracticeItem[], k: Knowledge, o: LessonOptions): 
     return [...picked];
 }
 
-/** Items whose latest answer is wrong, most recent first. */
+/** Items with a mistake that no later lesson recovered, most recent mistake first. */
 function pickMistakes(items: PracticeItem[], k: Knowledge): PracticeItem[] {
     const byKey = new Map(items.map((item) => [item.key, item]));
-    const latest = new Map(inOrder(k.reviews).map((review) => [itemKey(review), review]));
-    return [...latest.values()]
-        .filter((review) => !isSuccess(review))
+    const failed = new Map<string, Review>();
+    for (const review of inOrder(k.reviews)) {
+        const key = itemKey(review);
+        const mistake = failed.get(key);
+        if (!isSuccess(review)) failed.set(key, review);
+        else if (mistake && recovers(review, mistake)) failed.delete(key);
+    }
+    return [...failed.values()]
         .sort(ascendingBy((review) => -review.reviewedAt))
         .flatMap((review) => byKey.get(itemKey(review)) ?? []);
 }

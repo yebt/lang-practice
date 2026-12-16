@@ -14,7 +14,6 @@
 
     const uid = $props.id();
     const translationsError = $derived(errors[`${sense.key}.translations`]);
-    const partOfSpeechError = $derived(errors[`${sense.key}.partOfSpeech`]);
     const isDraft = $derived(sense.source === 'ai' && sense.id === null);
 
     let isExpanded = $state(false);
@@ -50,20 +49,16 @@
         <p class="note" id="{uid}-help">Separa con comas si vale más de una.</p>
         <FieldError id="{uid}-translations-error" message={translationsError} />
     </div>
-    <div class="field short">
-        <label for="{uid}-pos">Tipo de palabra</label>
-        <select
-            id="{uid}-pos"
-            bind:value={sense.partOfSpeech}
-            aria-invalid={Boolean(partOfSpeechError)}
-            aria-describedby="{uid}-pos-error"
-        >
-            <option value="" disabled>Elige uno</option>
+    <div class="field">
+        <label for="{uid}-pos">
+            Tipo de palabra <span class="optional">(opcional)</span>
+        </label>
+        <select id="{uid}-pos" bind:value={sense.partOfSpeech}>
+            <option value="">Sin indicar</option>
             {#each PART_OF_SPEECH_OPTIONS as [value, { name }] (value)}
-                <option {value}>{name}</option>
+                {#if value !== 'other'}<option {value}>{name}</option>{/if}
             {/each}
         </select>
-        <FieldError id="{uid}-pos-error" message={partOfSpeechError} />
     </div>
     <details bind:open={isExpanded}>
         <summary>Definición, ejemplo y nivel</summary>

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { LessonMode } from '@lp/contracts';
+    import type { Lesson, LessonMode } from '@lp/contracts';
     import { summarize } from '@lp/engine';
     import FieldError from '../components/FieldError.svelte';
     import { compactPercent, plural } from '../lib/labels';
@@ -16,15 +16,19 @@
     const toCorrect = $derived(groupMistakes(k.reviews).filter((group) => !group.isRecovered));
     const topics = $derived(k.topics.toSorted((a, b) => a.name.localeCompare(b.name, 'es')));
 
-    const unfinished = $derived.by(() => {
-        const lesson = k.lessons
+    const UNFINISHED_SHOWN = 3;
+    /** Started and left, newest first. */
+    const unfinished = $derived(
+        k.lessons
             .filter((row) => row.completedAt === null)
             .sort((a, b) => b.updatedAt - a.updatedAt)
-            .find((row) => k.reviews.some((review) => review.lessonId === row.id));
-        if (!lesson) return null;
-        const reviews = k.reviews.filter((review) => review.lessonId === lesson.id);
-        return { lesson, answered: lessonResult(lesson.items, reviews).answered };
-    });
+            .flatMap((lesson) => {
+                const reviews = k.reviews.filter((review) => review.lessonId === lesson.id);
+                if (reviews.length === 0) return [];
+                return [{ lesson, answered: lessonResult(lesson.items, reviews).answered }];
+            })
+            .slice(0, UNFINISHED_SHOWN),
+    );
 
     let topicId = $state('');
     let problem = $state<{ mode: LessonMode; message: string } | null>(null);
@@ -50,9 +54,7 @@
         else problem = { mode: 'topic', message: 'Elige un tema.' };
     }
 
-    async function discard() {
-        if (!unfinished) return;
-        const { lesson } = unfinished;
+    async function discard(lesson: Lesson) {
         await knowledge.save({ lessons: [{ ...lesson, deletedAt: Date.now() }] });
         notices.show({
             message: 'Lección descartada. Tus respuestas se conservan.',
@@ -97,16 +99,34 @@
                 Practicar
             </button>
             {#if problem?.mode === 'smart'}<FieldError message={problem.message} />{/if}
-            {#if unfinished}
+            {#if unfinished.length > 0}
                 <div class="resume">
-                    <p>
-                        Dejaste a medias «{unfinished.lesson.title}»: {unfinished.answered} de
-                        {unfinished.lesson.items.length}.
-                    </p>
-                    <div class="actions">
-                        <a class="button" href={href.practice(unfinished.lesson.id)}>Continuarla</a>
-                        <button class="button plain" onclick={discard}>Descartar</button>
-                    </div>
+                    <h2 class="note">Dejaste a medias</h2>
+                    <ul>
+                        {#each unfinished as { lesson, answered } (lesson.id)}
+                            <li>
+                                <p id="resume-{lesson.id}">
+                                    «{lesson.title}»: {answered} de {lesson.items.length}.
+                                </p>
+                                <div class="actions">
+                                    <a
+                                        class="button"
+                                        href={href.practice(lesson.id)}
+                                        aria-describedby="resume-{lesson.id}"
+                                    >
+                                        Continuarla
+                                    </a>
+                                    <button
+                                        class="button plain"
+                                        aria-describedby="resume-{lesson.id}"
+                                        onclick={() => discard(lesson)}
+                                    >
+                                        Descartar
+                                    </button>
+                                </div>
+                            </li>
+                        {/each}
+                    </ul>
                 </div>
             {/if}
         </section>
@@ -183,6 +203,17 @@
         display: grid;
         gap: 0.625rem;
         margin-top: 0.75rem;
+    }
+    .resume h2 {
+        font-weight: 600;
+    }
+    .resume ul {
+        display: grid;
+        gap: var(--gap);
+    }
+    .resume li {
+        display: grid;
+        gap: 0.375rem;
     }
     .inline {
         display: flex;

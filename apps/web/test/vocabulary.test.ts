@@ -111,13 +111,22 @@ describe('planSave', () => {
 });
 
 describe('validateForm', () => {
-    test('asks for English, translation and part of speech', () => {
+    test('asks for English and a translation; the part of speech is optional', () => {
         const errors = validateForm(form({ english: ' ', senses: [blankSense('k1')] }), know());
-        expect(Object.keys(errors).sort()).toEqual([
-            'english',
-            'k1.partOfSpeech',
-            'k1.translations',
-        ]);
+        expect(Object.keys(errors).sort()).toEqual(['english', 'k1.translations']);
+    });
+
+    test('a sense saved without a part of speech is stored as other', () => {
+        const senses = [senseForm({ partOfSpeech: '', translations: 'llamada' })];
+        const plan = planSave(form({ senses }), know(), 5);
+        expect(plan.changes.senses).toMatchObject([{ partOfSpeech: 'other' }]);
+        const k = know({
+            entries: [entry('e1', 'call')],
+            senses: [sense('s1', 'e1', { partOfSpeech: 'other' })],
+        });
+        const edited = entryToForm('e1', k)!;
+        expect(edited.senses[0]!.partOfSpeech).toBe('');
+        expect(planSave(edited, k, 5).outcome).toBe('unchanged');
     });
 
     test('renaming a word to another existing one is refused', () => {

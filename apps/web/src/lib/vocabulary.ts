@@ -92,7 +92,8 @@ export function entryToForm(entryId: string, k: Knowledge): EntryForm | null {
         senses: senses.map((sense) => ({
             key: sense.id,
             id: sense.id,
-            partOfSpeech: sense.partOfSpeech,
+            // The form leaves an unknown kind blank, as it was typed.
+            partOfSpeech: sense.partOfSpeech === 'other' ? '' : sense.partOfSpeech,
             translations: sense.translations.join(', '),
             definition: sense.definition ?? '',
             exampleEn: sense.exampleEn ?? '',
@@ -124,9 +125,6 @@ export function validateForm(form: EntryForm, k: Knowledge): Record<string, stri
             errors[`${sense.key}.translations`] = 'Escribe al menos una traducción.';
         } else if (translations.some((item) => item.length > MAX_TEXT)) {
             errors[`${sense.key}.translations`] = 'Cada traducción admite hasta 500 caracteres.';
-        }
-        if (!sense.partOfSpeech) {
-            errors[`${sense.key}.partOfSpeech`] = 'Elige el tipo de palabra.';
         }
     }
     return errors;
@@ -172,10 +170,11 @@ export function planSave(form: EntryForm, k: Knowledge, now: number): SavePlan {
         ]),
     );
     for (const input of form.senses) {
-        if (!input.isIncluded || !input.partOfSpeech) continue;
+        if (!input.isIncluded) continue;
         const translations = splitList(input.translations);
         const typed = {
-            partOfSpeech: input.partOfSpeech,
+            // Optional: without one, it is a use whose kind is unknown.
+            partOfSpeech: input.partOfSpeech || 'other',
             translations,
             definition: input.definition.trim() || null,
             exampleEn: input.exampleEn.trim() || null,
@@ -190,7 +189,7 @@ export function planSave(form: EntryForm, k: Knowledge, now: number): SavePlan {
         const twin = [...senses.values()].find(
             (sense) =>
                 sense.deletedAt === null &&
-                sense.partOfSpeech === input.partOfSpeech &&
+                sense.partOfSpeech === typed.partOfSpeech &&
                 overlaps(sense.translations, translations),
         );
         if (twin) {

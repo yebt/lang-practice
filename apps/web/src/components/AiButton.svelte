@@ -13,6 +13,8 @@
         isBusy: boolean;
         error?: string | null;
         isPrimary?: boolean;
+        /** For lists, where a bordered button on every row would be too loud. */
+        isPlain?: boolean;
         type?: 'button' | 'submit';
         onclick?: () => void;
         oncancel?: () => void;
@@ -24,6 +26,7 @@
         isBusy,
         error = null,
         isPrimary = false,
+        isPlain = false,
         type = 'button',
         onclick,
         oncancel,
@@ -36,7 +39,7 @@
 <div class="ai">
     <div class="actions">
         <button
-            class={['button', { primary: isPrimary }]}
+            class={['button', { primary: isPrimary, plain: isPlain }]}
             {type}
             disabled={blocked !== null}
             aria-disabled={isBusy}
@@ -66,7 +69,8 @@
             <span class="visually-hidden">{busyLabel}</span>
             {#if busyNote}<p class="note">{busyNote}</p>{/if}
         {/if}
-        <FieldError message={isBusy ? null : error} />
+        <!-- While blocked, the reason above already says it: a failure from before would repeat it. -->
+        <FieldError message={isBusy || blocked ? null : error} />
     </div>
 </div>
 

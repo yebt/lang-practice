@@ -56,6 +56,7 @@
     <AiButton
         label="Explícame por qué"
         busyLabel="Preparando la explicación"
+        isPlain={isCollapsed}
         isBusy={request?.state === 'loading'}
         error={request?.state === 'failed' ? request.message : null}
         onclick={() => explanationRequests.ask(review)}

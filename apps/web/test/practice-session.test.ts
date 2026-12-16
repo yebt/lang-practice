@@ -57,12 +57,23 @@ test('the lesson result scores first answers, so a retry does not hide a mistake
     expect(result.mistakes.map((r) => r.id)).toEqual(['1']);
 });
 
+test('a retry disputed in the lesson leaves nothing to review, but still scores', () => {
+    const result = lessonResult(
+        [ref('a')],
+        [
+            review('1', 'a', { ...wrong, reviewedAt: 1 }),
+            review('2', 'a', { ...wrong, isOverridden: true, reviewedAt: 2 }),
+        ],
+    );
+    expect(result).toMatchObject({ answered: 1, correct: 0, mistakes: [] });
+});
+
 test('mistakes group by item, count repeats and leave out disputed ones', () => {
     const groups = groupMistakes([
         review('1', 'a', { ...wrong, reviewedAt: 1 }),
         review('2', 'a', { ...wrong, reviewedAt: 5 }),
         review('3', 'b', { ...wrong, reviewedAt: 2 }),
-        review('4', 'b', { reviewedAt: 9 }),
+        review('4', 'b', { lessonId: 'l2', reviewedAt: 9 }),
         review('5', 'c', { ...wrong, isOverridden: true, reviewedAt: 8 }),
     ]);
     expect(groups.map((g) => [g.answers.map((r) => r.id), g.isRecovered])).toEqual([

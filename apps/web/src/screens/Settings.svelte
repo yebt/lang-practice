@@ -25,6 +25,15 @@
 
     onMount(() => void settings.open());
 
+    /** Open from the start when some action already has its own model; then the learner decides. */
+    let isPerActionOpen = $state(false);
+    let hasDecidedOpen = false;
+    $effect(() => {
+        if (!models || hasDecidedOpen) return;
+        hasDecidedOpen = true;
+        isPerActionOpen = Object.values(models.actionModels).some((id) => id !== null);
+    });
+
     // The connection came back by itself while the message was on screen.
     $effect(() => {
         if (connection.sync !== 'synced') return;
@@ -76,18 +85,21 @@
                 value={models.defaultModel}
                 onchange={(id) => id && settings.editModels(chooseDefault(id))}
             />
-            <div class="per-action">
-                {#each AI_ACTIONS as action (action)}
-                    <ModelSelect
-                        kind="chat"
-                        label={AI_ACTION_NAMES[action]}
-                        options={models.chatOptions}
-                        value={models.actionModels[action]}
-                        followLabel="Usar el general ({general?.name})"
-                        onchange={(id) => settings.editModels(chooseForAction(action, id))}
-                    />
-                {/each}
-            </div>
+            <details class="per-action" bind:open={isPerActionOpen}>
+                <summary>Elegir un modelo para cada acción</summary>
+                <div class="actions-list">
+                    {#each AI_ACTIONS as action (action)}
+                        <ModelSelect
+                            kind="chat"
+                            label={AI_ACTION_NAMES[action]}
+                            options={models.chatOptions}
+                            value={models.actionModels[action]}
+                            followLabel="Usar el general ({general?.name})"
+                            onchange={(id) => settings.editModels(chooseForAction(action, id))}
+                        />
+                    {/each}
+                </div>
+            </details>
         </section>
 
         <section>
@@ -147,11 +159,21 @@
         gap: var(--gap);
     }
     .per-action {
+        width: 100%;
+        padding-top: 0.25rem;
+        border-top: 1px solid var(--line);
+    }
+    summary {
+        width: fit-content;
+        padding-block: 0.625rem;
+        color: var(--ink);
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .actions-list {
         display: grid;
         gap: var(--gap);
-        width: 100%;
-        padding-top: var(--gap);
-        border-top: 1px solid var(--line);
+        padding-top: 0.5rem;
     }
     /* A quick answer should not flash a message. */
     .loading {

@@ -243,6 +243,24 @@ describe('mistakes', () => {
         });
         expect(ids(k, { mode: 'mistakes' })).toEqual(['recent', 'old']);
     });
+
+    test('only a later lesson fixes a mistake, not the retry inside its own lesson', () => {
+        const inLesson = (
+            id: string,
+            daysAgo: number,
+            verdict: Review['verdict'],
+            lessonId: string,
+        ) => ({ ...practised(id, daysAgo, verdict), lessonId });
+        const k = vocabulary(['retried', 'later'], {
+            reviews: [
+                inLesson('retried', 2, 'wrong', 'l1'),
+                inLesson('retried', 1.9, 'almost', 'l1'),
+                inLesson('later', 3, 'wrong', 'l1'),
+                inLesson('later', 1, 'correct', 'l2'),
+            ],
+        });
+        expect(ids(k, { mode: 'mistakes' })).toEqual(['retried']);
+    });
 });
 
 describe('random', () => {

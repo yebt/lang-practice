@@ -10,6 +10,7 @@
     import LessonSummary from '../components/LessonSummary.svelte';
     import { lessonSource } from '../lib/lessons';
     import { overrideReview } from '../lib/mistakes';
+    import { markDifferences } from '../lib/answer-diff';
     import { lessonResult, nextStep, type Step } from '../lib/practice-session';
     import { describeOtherUse } from '../lib/other-use';
     import { questionLanguages } from '../lib/question-language';
@@ -320,7 +321,19 @@
                             <p class="result">{verdict.text}</p>
                             <p>
                                 <span class="label">Tu respuesta:</span>
-                                {#if review.answer}
+                                {#if review.answer && review.verdict === 'almost'}
+                                    <!-- Read once as written, not letter by letter. -->
+                                    <span class="said" lang={languages.answer}>
+                                        <span class="visually-hidden">{review.answer}</span>
+                                        <span aria-hidden="true">
+                                            {#each markDifferences(review.answer, review.expected) as part, i (i)}{#if part.isDifferent}<span
+                                                        class="marked"
+                                                    >
+                                                        {part.text}
+                                                    </span>{:else}{part.text}{/if}{/each}
+                                        </span>
+                                    </span>
+                                {:else if review.answer}
                                     <span class="said" lang={languages.answer}>
                                         {review.answer}
                                     </span>
@@ -507,6 +520,13 @@
     .bad {
         background: var(--bad-bg);
         color: var(--bad);
+    }
+    /* Single letters: the highlighter must not push them apart. */
+    .said .marked {
+        padding-inline: 0.04em;
+        margin-inline: 0;
+        border-radius: 2px;
+        box-shadow: inset 0 -2px var(--close);
     }
     .bad .said {
         text-decoration: line-through;

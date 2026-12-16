@@ -164,17 +164,22 @@
         gap: 0.75rem;
         padding: env(safe-area-inset-top, 0px) 0.25rem 0 1rem;
         border-bottom: 1px solid var(--line);
+        /* With large text the sync status folds to its icon; see SyncStatus. */
+        container: header / inline-size;
     }
     .brand {
+        min-width: 0;
+        overflow: hidden;
         font-weight: 700;
         font-size: 0.9375rem;
+        text-overflow: ellipsis;
         white-space: nowrap;
     }
     .header-end {
+        flex: none;
         display: flex;
         align-items: center;
         gap: 0.25rem;
-        min-width: 0;
     }
     .header-settings {
         flex: none;
@@ -212,9 +217,11 @@
         justify-items: center;
         align-content: center;
         gap: 0.125rem;
+        min-width: 0;
         height: var(--nav-height);
         color: var(--text-soft);
-        font-size: 0.75rem;
+        /* Four labels share a phone's width: with large text they stop growing before they overflow. */
+        font-size: min(0.75rem, 3.4vw);
         text-decoration: none;
     }
     .nav-link:focus-visible {
@@ -250,6 +257,7 @@
             gap: 0;
             padding: 1.5rem 1.25rem 1rem;
             border: 0;
+            container-type: normal;
         }
         .brand {
             font-size: 1.0625rem;

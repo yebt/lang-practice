@@ -19,7 +19,7 @@
 
 {#snippet content()}
     <Icon name={canRetry ? 'cloudOff' : 'cloud'} size={18} />
-    <span>{text}</span>
+    <span class="text">{text}</span>
 {/snippet}
 
 {#if canRetry}
@@ -47,5 +47,20 @@
     }
     button {
         cursor: pointer;
+    }
+    /* No room beside the name with large text: the icon stays and the words are still read out. */
+    @container header (width < 20em) {
+        .text {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+        .status {
+            justify-content: center;
+            min-width: var(--target);
+        }
     }
 </style>

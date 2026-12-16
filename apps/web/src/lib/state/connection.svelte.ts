@@ -16,7 +16,9 @@ function readCachedStatus(): Status | null {
 
 class Connection {
     /** `offline` is an ordinary state; `failed` means that the server answered with an error. */
-    sync = $state<'syncing' | 'synced' | 'offline' | 'failed'>('syncing');
+    sync = $state<'syncing' | 'synced' | 'offline' | 'failed'>(
+        navigator.onLine ? 'syncing' : 'offline',
+    );
     private status = $state<Status | null>(readCachedStatus());
 
     /** The learner can solve this one in Ajustes. */
@@ -37,6 +39,8 @@ class Connection {
         const check = () => void this.scheduler.now();
         check();
         window.addEventListener('online', check);
+        // The browser knows before a sync fails; the server being down is found out by syncing.
+        window.addEventListener('offline', () => (this.sync = 'offline'));
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') check();
         });

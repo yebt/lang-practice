@@ -1,11 +1,11 @@
 import type { Explanation, Review } from '@lp/contracts';
-import { itemKey } from '@lp/engine';
+import { itemKey, recovers } from '@lp/engine';
 
 export interface MistakeGroup {
     key: string;
     /** The wrong answers, newest first. Never empty. */
     answers: [Review, ...Review[]];
-    /** The learner has answered it well since then. */
+    /** The learner has answered it well since then, in a later lesson. */
     isRecovered: boolean;
 }
 
@@ -37,7 +37,7 @@ export function groupMistakes(reviews: Review[]): MistakeGroup[] {
         if (isMistake(review)) {
             const answers: MistakeGroup['answers'] = [review, ...(group?.answers ?? [])];
             groups.set(key, { key, answers, isRecovered: false });
-        } else if (group) {
+        } else if (group && recovers(review, group.answers[0])) {
             group.isRecovered = true;
         }
     }

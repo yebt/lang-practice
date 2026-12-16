@@ -57,7 +57,13 @@
         </ul>
     </section>
 {:else}
-    <div class="block"><p>Sin errores en esta lección.</p></div>
+    <div class="block">
+        <p>
+            {result.correct === result.answered
+                ? 'Sin errores en esta lección.'
+                : 'No te queda ningún error por repasar.'}
+        </p>
+    </div>
 {/if}
 
 <style>

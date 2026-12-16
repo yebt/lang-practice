@@ -308,6 +308,9 @@ textarea {
     color: var(--text-soft);
     cursor: not-allowed;
 }
+.button.plain:disabled {
+    border-color: transparent;
+}
 .actions {
     display: flex;
     flex-wrap: wrap;
@@ -420,8 +423,13 @@ input[type='checkbox'] {
     }
 }
 
-/* A link inside a note is still a touch target. */
+/*
+ * A link inside a note is still a full touch target. The negative margin gives back the extra
+ * height, so the lines around it keep their spacing.
+ */
 .note > a {
+    --reach: max(0.625rem, (var(--target) - 1lh) / 2);
     display: inline-block;
-    padding-block: 0.625rem;
+    padding-block: var(--reach);
+    margin-block: calc(0.625rem - var(--reach));
 }
