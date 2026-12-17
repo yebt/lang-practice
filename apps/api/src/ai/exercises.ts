@@ -126,6 +126,7 @@ export async function generateExercises(job: GenerationJob): Promise<GenerationO
                         new Set(sources.rows.map(({ id }) => id)),
                     ),
                 ]),
+                ...(request.instructions && { preference: request.instructions }),
             },
             signal,
             batch: batch.name,

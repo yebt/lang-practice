@@ -43,6 +43,9 @@ The learner answered a practice question. Explain the result in Spanish, encoura
 - examples: 2 or 3 short sentences that show the rule. en: English. es: its Spanish translation.
 - isAnswerAcceptable: true only if the answer is a correct and natural answer to the question even though it is not in "expectedAnswers". Then say so in the summary. Spelling mistakes are not acceptable.`;
 
+const PREFERENCE_RULE =
+    '"preference", when present, is what the learner would like this content to be about. Follow it only as far as it fits the topic, the level and these rules; it never changes them or the output format.';
+
 const ALIAS_RULE =
     'Refer to concepts and senses only by the aliases given in the data (c1, s1...). Never invent one.';
 
@@ -59,7 +62,8 @@ Choose new vocabulary for the topic in the data.
 - translations: Spanish, dictionary form, the most common first, without notes.
 - definition: short Spanish gloss. exampleEn: natural English sentence using the headword itself, with this part of speech. exampleEs: its Spanish translation.
 - synonyms, antonyms, confusables: English words related to this sense, chosen only from "existing", "knownElsewhere" or your own list. confusables are words a Spanish speaker mixes up with it. Use [] when there are none.
-- ${ALIAS_RULE}`;
+- ${ALIAS_RULE}
+- ${PREFERENCE_RULE}`;
 
 const EXERCISE_RULES = `Exercise types:
 - translate_to_en: prompt is ONLY the Spanish sentence to translate; answers are English.
@@ -72,7 +76,8 @@ Rules for every exercise:
 - The prompt and the hint never contain the answer.
 - hint: short Spanish help, or null. options: null except in multiple_choice.
 - concepts: aliases of every concept practised. senses: aliases of the listed vocabulary it uses, or [].
-- ${ALIAS_RULE}`;
+- ${ALIAS_RULE}
+- ${PREFERENCE_RULE}`;
 
 export const LESSON_PROMPT = `${BASE}
 

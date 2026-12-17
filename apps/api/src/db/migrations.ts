@@ -4,7 +4,7 @@ import { newId } from '@lp/contracts';
 type Migration = (db: Database) => void;
 
 /** Append only: a released migration never changes. */
-const MIGRATIONS: Migration[] = [createSchema, createSettings];
+const MIGRATIONS: Migration[] = [createSchema, createSettings, createQueue];
 
 export function migrate(db: Database, migrations: Migration[] = MIGRATIONS): void {
     const version = db.query<{ user_version: number }, []>('pragma user_version').get()!;
@@ -86,5 +86,55 @@ function createSettings(db: Database): void {
         user_id text primary key,
         api_key text,
         models text
+    ) without rowid`);
+}
+
+/**
+ * Content orders and the measured durations of AI calls. Apart from `rows`: they describe work on
+ * this server, not knowledge, so they never travel through sync.
+ */
+function createQueue(db: Database): void {
+    db.run(`create table content_orders (
+        user_id text not null,
+        id text not null,
+        topic_id text,
+        topic_name text not null,
+        kinds text not null,
+        difficulties text not null,
+        amount text not null,
+        instructions text,
+        created_at integer not null,
+        cancelled_at integer,
+        primary key (user_id, id)
+    ) without rowid`);
+    db.run(`create table content_tasks (
+        id text primary key,
+        user_id text not null,
+        order_id text not null,
+        position integer not null,
+        kind text not null,
+        difficulty text,
+        state text not null,
+        attempts integer not null default 0,
+        retry_at integer,
+        error_code text,
+        error_message text,
+        blocks_order integer not null default 0,
+        note text,
+        items integer not null default 0,
+        lesson_ids text not null default '[]',
+        started_at integer,
+        finished_at integer
+    ) without rowid`);
+    db.run('create index content_tasks_by_order on content_tasks (user_id, order_id, position)');
+    db.run('create index content_tasks_by_state on content_tasks (state)');
+
+    // About models, not about a learner: shared by everyone, like `meta`.
+    db.run(`create table ai_timings (
+        model text not null,
+        action text not null,
+        count integer not null,
+        samples text not null,
+        primary key (model, action)
     ) without rowid`);
 }

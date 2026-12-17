@@ -86,6 +86,19 @@ The learner asks another AI for content with a prompt the app writes, and brings
 - Imported rows use the existing `source` values (`ai` for the JSON format, `manual` for a plain list), so older cached clients accept them.
 - Imported text is untrusted: size and counts are limited, it is only ever rendered as text, and its keys are never used to index objects.
 
+## Content queue
+
+The learner orders content for later (`/api/queue`); the server prepares it in the background, even with the app closed.
+
+- An order is `{ id, topic: { id } | { name }, kinds, difficulties, amount, instructions }`. The client makes the `id`, so sending it again returns the stored order instead of a second one.
+- It becomes tasks: a syllabus first when the topic has none, then one per kind and difficulty, words before lessons before variations, each from easy to hard. A level without syllabus targets is `skipped` with a note.
+- `amount: "batch"` asks once for 10 items; `"cover"` repeats until the level is covered, at most 4 rounds per task.
+- Orders and tasks live in their own tables, outside `rows` and sync. What a task generates is stored by the same use cases as `/api/ai/generate` and `/api/ai/topics/resolve`, so it reaches clients through `/api/sync`. `instructions` reach the model as a `preference` in the data block, never as instructions.
+- One in-process worker runs one task at a time. A task left `running` by a stopped server is queued again at start.
+- `ai_unavailable` and `ai_rate_limited` retry by themselves after 15 s, 1 min and 4 min; then, and for any other error, the task is `failed` until the learner retries it. A failed syllabus, a missing key or a rejected key hold the rest of the order; tasks that failed for the key are queued again when the settings change. Other failures do not stop the next tasks, and finished tasks keep what they stored.
+- Cancelling an order cancels its queued tasks; the running one finishes. Only orders without pending tasks can be deleted.
+- **Measured waits**: every answered AI call records its duration per model and action (`ai_timings`, last 50 calls plus a total count). `GET /api/queue/timings` gives the median and p90 for the model each action uses now, and whether it is free (`:free`, or both prices 0). Pending tasks carry `estimatedMs`, the median of one round.
+
 ## AI settings
 
 The learner sets the OpenRouter key and the models in the app; the environment only provides initial values.

@@ -61,7 +61,7 @@ test('refuses a file written by a newer version', () => {
     expect(() => migrate(db)).toThrow('newer');
 });
 
-test('an existing database gets the settings table and keeps its data', () => {
+test('an existing database gets the newer tables and keeps its data', () => {
     withTempDir((dir) => {
         const path = join(dir, 'app.db');
         const old = openDatabase(path);
@@ -71,12 +71,15 @@ test('an existing database gets the settings table and keeps its data', () => {
             changes({ topics: [topic('t1')] }),
         );
         // Back to the first released version.
-        old.run('drop table settings');
+        for (const table of ['settings', 'content_orders', 'content_tasks', 'ai_timings']) {
+            old.run(`drop table ${table}`);
+        }
         old.run('pragma user_version = 1');
         old.close();
 
         const db = openDatabase(path);
         expect(db.query('select * from settings').all()).toEqual([]);
+        expect(db.query('select * from content_orders').all()).toEqual([]);
         expect(serverIdOf(db)).toBe(serverId);
         const store = new RowStore(db, { vectors: new SqliteVectorIndex(db) });
         expect(store.snapshot('u').topics).toEqual([topic('t1')]);

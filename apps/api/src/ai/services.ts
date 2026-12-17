@@ -6,6 +6,7 @@ import { createEmbedder } from './embedder';
 import { createExplainer } from './explain';
 import { createTransport, type Transport } from './openrouter';
 import type { ReasoningFor } from './reasoning';
+import type { TimingSample } from './timings';
 import { createTopicResolver } from './topics';
 
 const CALL_TIMEOUT_MS = 90_000;
@@ -26,6 +27,8 @@ export interface AiClient {
     reasoningFor: ReasoningFor;
     /** Gets one line per call to the model. */
     log: (line: string) => void;
+    /** Gets the duration of every answered call to the model. */
+    record?: ((sample: TimingSample) => void) | undefined;
 }
 
 export type AiServices = ReturnType<typeof createServices>;
@@ -47,6 +50,7 @@ export function createServices(settings: AiSettings, deps: AiDeps, client: AiCli
             // Without a key the call fails at once, so there is nothing to look up.
             reasoningFor: settings.apiKey ? client.reasoningFor : async () => null,
             log: client.log,
+            record: client.record,
         }),
         embedder,
         store,

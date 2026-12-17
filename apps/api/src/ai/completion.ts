@@ -4,6 +4,7 @@ import { AiError } from './errors';
 import type { Transport } from './openrouter';
 import { dataBlock } from './prompts';
 import type { ReasoningFor, ReasoningRequest } from './reasoning';
+import type { TimingSample } from './timings';
 
 /** Reasoning tokens count against this limit, so it is far above the visible output. */
 const MAX_TOKENS = 16_000;
@@ -39,6 +40,8 @@ export interface CompleterOptions {
     action: AiAction;
     reasoningFor: ReasoningFor;
     log: (line: string) => void;
+    /** Gets the duration of every call that got an answer, whatever the answer was. */
+    record?: ((sample: TimingSample) => void) | undefined;
     lookupMs?: number | undefined;
 }
 
@@ -104,7 +107,7 @@ async function lookUpReasoning({
 
 /** One log line per call: never the key, the prompts or the output. */
 function startReport(
-    { action, model, log }: CompleterOptions,
+    { action, model, log, record }: CompleterOptions,
     { batch, isRepair }: { batch: string | undefined; isRepair: boolean },
 ) {
     const startedAt = performance.now();
@@ -115,6 +118,7 @@ function startReport(
         received(payload: unknown) {
             elapsed = since();
             tokens = describeUsage(payload);
+            record?.({ model, action, ms: elapsed });
         },
         finish(outcome: string) {
             const part = batch ? ` batch=${batch}` : '';

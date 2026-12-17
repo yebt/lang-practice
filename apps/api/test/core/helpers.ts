@@ -119,6 +119,7 @@ export function createTestApp(over: Partial<AppDeps> = {}) {
         vectors,
         ai: { status: () => ({ isAiEnabled: false, model: null }), routes: () => new Hono() },
         settings: new Hono(),
+        queue: new Hono(),
         host: '127.0.0.1',
         allowedOrigins: ['http://localhost:5173'],
         webRoot: '/nonexistent',

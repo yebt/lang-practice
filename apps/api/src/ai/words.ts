@@ -87,6 +87,7 @@ export async function generateWords(job: GenerationJob): Promise<GenerationOutco
                 count: batch.asked,
                 concepts: concepts.describe(({ label }) => ({ label })),
                 ...listed,
+                ...(request.instructions && { preference: request.instructions }),
             },
             signal,
             batch: batch.name,

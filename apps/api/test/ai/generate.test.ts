@@ -652,3 +652,19 @@ describe('variations', () => {
         expect(t.body.changes.edges).toEqual([]);
     });
 });
+
+test('instructions reach the model as a preference', async () => {
+    const t = await run(
+        {
+            seed: baseSeed(),
+            replies: [
+                exercises(
+                    toEn('Ella es doctora.', 'She is a doctor.'),
+                    blank('I ___ tired.', 'am'),
+                ),
+            ],
+        },
+        body('lesson', 2, { instructions: 'En un hospital' }),
+    );
+    expect(dataOf(t.chats[0]!).preference).toBe('En un hospital');
+});

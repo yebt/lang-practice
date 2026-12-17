@@ -241,6 +241,8 @@ export const generateRequestSchema = z.object({
     kind: generationKindSchema,
     difficulty: difficultySchema,
     count: z.number().int().min(1).max(20),
+    /** What the learner would like the content to be about; a preference, never a command. */
+    instructions: z.string().trim().min(1).max(500).optional(),
 });
 export const generateResponseSchema = z.object({
     /** Includes a ready-to-start lesson for `lesson` and `variations`. */
@@ -277,6 +279,116 @@ export const aiActionSchema = z.enum([
     'explain',
 ]);
 export const AI_ACTIONS = aiActionSchema.options;
+
+export const errorCodeSchema = z.enum([
+    'validation',
+    'not_found',
+    'ai_disabled',
+    'ai_rejected',
+    'ai_rate_limited',
+    'ai_unavailable',
+    'ai_invalid_output',
+    'internal',
+]);
+export const errorResponseSchema = z.object({
+    error: z.object({ code: errorCodeSchema, message: z.string() }),
+});
+
+/**
+ * Content orders: the server prepares content in the background, outside sync. What a task stores
+ * is ordinary rows, so clients receive it through /api/sync.
+ */
+export const contentAmountSchema = z.enum([
+    /** One batch of about ten items per task. */
+    'batch',
+    /** Batches until the level is covered, up to a limit per task. */
+    'cover',
+]);
+export const contentTaskKindSchema = z.enum(['syllabus', ...generationKindSchema.options]);
+export const contentTaskStateSchema = z.enum([
+    'queued',
+    'running',
+    'done',
+    /** Nothing to do, such as a level the syllabus does not have; `note` says why. */
+    'skipped',
+    'failed',
+    'cancelled',
+]);
+export const contentOrderStateSchema = z.enum(['queued', 'running', 'done', 'failed', 'cancelled']);
+
+/** POST /api/queue/orders. Sending the same `id` again returns the stored order. */
+export const contentOrderRequestSchema = z.object({
+    id,
+    /** An existing topic, or the name of a new one. */
+    topic: z.union([z.object({ id }), z.object({ name: text })]),
+    kinds: z.array(generationKindSchema).min(1).max(3),
+    difficulties: z.array(difficultySchema).min(1).max(3),
+    amount: contentAmountSchema.default('batch'),
+    instructions: z.string().trim().max(500).nullable().default(null),
+});
+
+const errorBodySchema = errorResponseSchema.shape.error;
+
+export const contentTaskSchema = z.object({
+    id,
+    kind: contentTaskKindSchema,
+    /** Null for the syllabus. */
+    difficulty: difficultySchema.nullable(),
+    state: contentTaskStateSchema,
+    /** Failed runs so far; transient failures retry by themselves a few times. */
+    attempts: z.number().int().nonnegative(),
+    /** When a queued task retries after a transient failure; null when it is not waiting. */
+    retryAt: epochMs.nullable(),
+    error: errorBodySchema.nullable(),
+    note: z.string().nullable(),
+    /** Words or exercises stored so far. */
+    items: z.number().int().nonnegative(),
+    lessonIds: z.array(id),
+    startedAt: epochMs.nullable(),
+    finishedAt: epochMs.nullable(),
+    /** Usual duration of one round with the current model, from measured calls; null without data. */
+    estimatedMs: z.number().int().nonnegative().nullable(),
+});
+export const contentOrderSchema = z.object({
+    id,
+    /** `id` is null until the syllabus task creates or finds the topic. */
+    topic: z.object({ id: id.nullable(), name: text }),
+    kinds: z.array(generationKindSchema),
+    difficulties: z.array(difficultySchema),
+    amount: contentAmountSchema,
+    instructions: z.string().nullable(),
+    state: contentOrderStateSchema,
+    /** Tasks that ended as done or skipped, out of all of them. */
+    progress: z.object({
+        finished: z.number().int().nonnegative(),
+        total: z.number().int().nonnegative(),
+    }),
+    /** The error of the first failed task. */
+    error: errorBodySchema.nullable(),
+    createdAt: epochMs,
+    cancelledAt: epochMs.nullable(),
+    tasks: z.array(contentTaskSchema),
+});
+/** GET /api/queue/orders, newest first. */
+export const contentOrdersResponseSchema = z.object({ orders: z.array(contentOrderSchema) });
+
+/** Measured durations of the calls to one model for one action. */
+export const aiTimingSchema = z.object({
+    model: z.string(),
+    action: aiActionSchema,
+    isFree: z.boolean(),
+    count: z.number().int().nonnegative(),
+    /** Null until a call was measured. */
+    medianMs: z.number().int().nonnegative().nullable(),
+    p90Ms: z.number().int().nonnegative().nullable(),
+});
+/** GET /api/queue/timings */
+export const aiTimingsResponseSchema = z.object({
+    /** One per action, with the model the settings choose for it now. */
+    current: z.array(aiTimingSchema),
+    /** Every measured model and action. */
+    measured: z.array(aiTimingSchema),
+});
 
 const modelId = z.string().trim().min(1).max(200);
 export const modelOptionSchema = z.object({
@@ -462,20 +574,6 @@ export const importFileSchema = z.object({
     topics: z.array(importTopicSchema),
 });
 
-export const errorCodeSchema = z.enum([
-    'validation',
-    'not_found',
-    'ai_disabled',
-    'ai_rejected',
-    'ai_rate_limited',
-    'ai_unavailable',
-    'ai_invalid_output',
-    'internal',
-]);
-export const errorResponseSchema = z.object({
-    error: z.object({ code: errorCodeSchema, message: z.string() }),
-});
-
 export type Difficulty = z.infer<typeof difficultySchema>;
 export type PartOfSpeech = z.infer<typeof partOfSpeechSchema>;
 export type Topic = z.infer<typeof topicSchema>;
@@ -524,6 +622,16 @@ export type ImportLesson = z.infer<typeof importLessonSchema>;
 export type ImportTopic = z.infer<typeof importTopicSchema>;
 export type ImportFile = z.infer<typeof importFileSchema>;
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
+export type ContentAmount = z.infer<typeof contentAmountSchema>;
+export type ContentTaskKind = z.infer<typeof contentTaskKindSchema>;
+export type ContentTaskState = z.infer<typeof contentTaskStateSchema>;
+export type ContentOrderState = z.infer<typeof contentOrderStateSchema>;
+export type ContentOrderRequest = z.infer<typeof contentOrderRequestSchema>;
+export type ContentTask = z.infer<typeof contentTaskSchema>;
+export type ContentOrder = z.infer<typeof contentOrderSchema>;
+export type ContentOrdersResponse = z.infer<typeof contentOrdersResponseSchema>;
+export type AiTiming = z.infer<typeof aiTimingSchema>;
+export type AiTimingsResponse = z.infer<typeof aiTimingsResponseSchema>;
 
 /** Works in insecure contexts (phone over LAN http), where `crypto.randomUUID` is missing. */
 export function newId(): string {

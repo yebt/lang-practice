@@ -21,6 +21,8 @@ export interface AppDeps {
     ai: Pick<Ai, 'status' | 'routes'>;
     /** Mounted at /api/settings. */
     settings: Hono<AppEnv>;
+    /** Mounted at /api/queue. */
+    queue: Hono<AppEnv>;
     host: string;
     allowedOrigins: string[];
     webRoot: string;
@@ -60,6 +62,7 @@ export function createApp(deps: AppDeps) {
     app.route('/api/graph', graphRoutes(db));
     app.route('/api/ai', ai.routes({ store, vectors }));
     app.route('/api/settings', deps.settings);
+    app.route('/api/queue', deps.queue);
     app.all('/api/*', (c) => c.notFound());
 
     for (const handler of webApp(deps.webRoot)) app.get('*', handler);
