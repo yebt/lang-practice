@@ -6,11 +6,11 @@
 
 ## Tasks
 - [x] C1 Import: template, parser, preview and screen; works offline (delegated)
-- [ ] C2 API: persistent queue of content orders, worker, retry and cancel (delegated)
+- [x] C2 API: persistent queue of content orders, worker, retry and cancel (delegated)
 - [ ] C3 Web: topic view without generation, prepare screen, queue screen, offline outbox (delegated)
 - [ ] C4 API: change proposals for a topic from a free-text request (delegated)
 - [ ] C5 Web: review and apply proposals; edit the syllabus by hand (delegated)
-- [ ] C7 Expected waits: the server remembers how long each model really takes per action; the app says so before and during a request, and warns about slow or free models (delegated with C2 and C3; asked by the user on 2026-12-15)
+- [ ] C7 Expected waits: the server remembers how long each model really takes per action; the app says so before and during a request, and warns about slow or free models (delegated with C2 and C3; asked by the user on 2026-12-15). Server half done in e739e41; web half pending with C3.
 - [ ] C6 Full E2E, docs, push (parent)
 
 ## Decisions
@@ -33,3 +33,7 @@
 
 ## Progress and evidence
 - C1: d2d6382 (delegated), rebased on the faster-generation work. RED observed. `bun test` 558 pass, typecheck, format and build clean; import browser script 8/8 (paste, reimport, file, offline, undo, malformed, clipboard fallback, 360px and desktop in both themes), re-run by the parent on the combined code. Not tested: real phones; ChatGPT output beyond the realistic samples in the tests.
+- C2 + C7 server half: e739e41 (delegated direct; writer trigger: 2+ non-trivial files). RED observed (missing modules, then missing `preference`), then GREEN. `bun test` 594 pass, 0 fail; `bun run typecheck` clean in all four packages; `bun run format:check` clean; `bun run build` ok. Smoke on port 4399 with a scratch database and no key: order created (201), resent with the same id (200, one order listed), syllabus failed once with `ai_disabled` and held the order without spinning (one log line), foreign origin 403, cancel cancelled every queued task, delete 204. Size: about 1,000 source lines and 720 test lines, over the 400-line heuristic because the store, worker, routes and timings only work together; recorded as `exception-ok`.
+  - Decisions: kinds reuse `generationKindSchema` (`words`, `lesson`, `variations`), not `lessons`. `amount` is `batch` (one round of 10) or `cover` (until covered, at most 4 rounds). Transient means `ai_unavailable` or `ai_rate_limited`; retries after 15 s, 1 min and 4 min. A failed syllabus, `ai_disabled` or `ai_rejected` hold the rest of the order; tasks failed for the key are requeued when the settings change. Other failures let the next tasks run. `instructions` reach the model as a `preference` field in the data block, with a prompt rule that it never overrides the rules. Timings keep the last 50 calls per model and action (median and p90) plus a total count, in a global `ai_timings` table; every answered call is measured, including repairs.
+  - API for C3: `POST /api/queue/orders` (201 new, 200 existing), `GET /api/queue/orders`, `GET /api/queue/orders/:id`, `POST .../:id/retry`, `POST .../:id/tasks/:taskId/retry`, `POST .../:id/cancel`, `DELETE .../:id` (204, or 409 with pending tasks), `GET /api/queue/timings`. Schemas in `packages/contracts`: `contentOrderRequestSchema`, `contentOrderSchema`, `contentOrdersResponseSchema`, `aiTimingsResponseSchema`.
+  - Not tested: a real OpenRouter run of the queue; the direct `/api/ai/generate` endpoints are unchanged and their tests pass.
