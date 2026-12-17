@@ -99,6 +99,14 @@ The learner orders content for later (`/api/queue`); the server prepares it in t
 - Cancelling an order cancels its queued tasks; the running one finishes. Only orders without pending tasks can be deleted.
 - **Measured waits**: every answered AI call records its duration per model and action (`ai_timings`, last 50 calls plus a total count). `GET /api/queue/timings` gives the median and p90 for the model each action uses now, and whether it is free (`:free`, or both prices 0). Pending tasks carry `estimatedMs`, the median of one round.
 
+### In the web app
+
+- **Preparar** (`#/preparar?tema=`) is the only way to ask for generated content; the topic view only shows and practises. The wait before sending adds the median of each planned task from `/timings`; without measurements, a free model says it may take several minutes.
+- **Outbox**: every new order is first written to the Dexie table `outbox` (outside sync and outside the sync transaction), then sent with its client id. It is removed only after a 200 or 201. `validation` and `not_found` keep it with the reason until the learner removes it; any other failure keeps it for the next round. Rounds are serialized, and the topic rows are synced before sending.
+- **Polling**: `/orders` every 4 s while an order is pending and the page is visible; otherwise 15 s, then up to 5 min; never while hidden or offline. When a task finishes the app syncs, so the content is there before the notice offers «Ver». The last list is cached in `localStorage` so an order that ended while the app was closed is noticed on the next open.
+- **Attention**: the Temas badge counts orders on the device, pending, or ended and not seen (seen ids in `localStorage`, per device). Ending is told once, by a notice with «Ver» and a line on Inicio; the app never navigates by itself.
+- Running tasks show their elapsed time against `estimatedMs`, and «Está tardando más de lo normal» after twice the estimate.
+
 ## AI settings
 
 The learner sets the OpenRouter key and the models in the app; the environment only provides initial values.

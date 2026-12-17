@@ -1,5 +1,5 @@
 import { newId, type Lesson, type LessonMode } from '@lp/contracts';
-import { buildLesson } from '@lp/engine';
+import { buildLesson, type Knowledge } from '@lp/engine';
 import { createLessonSource } from './lesson-source';
 import { href } from './route';
 import { knowledge, loadKnowledge } from './state/knowledge.svelte';
@@ -19,6 +19,20 @@ export async function startLesson(
     const k = await lessonSource.read();
     const items = buildLesson({ mode, topicId, size: LESSON_SIZE, now, random: Math.random }, k);
     if (items.length === 0) return false;
+    await open({ mode, title, topicId, items }, now, k);
+    return true;
+}
+
+/** A new run of the same questions; the finished lesson keeps its own answers. */
+export async function repeatLesson({ mode, title, topicId, items }: Lesson) {
+    await open({ mode, title, topicId, items }, Date.now(), await lessonSource.read());
+}
+
+async function open(
+    { mode, title, topicId, items }: Pick<Lesson, 'mode' | 'title' | 'topicId' | 'items'>,
+    now: number,
+    k: Knowledge,
+) {
     const lesson: Lesson = {
         id: newId(),
         createdAt: now,
@@ -33,5 +47,4 @@ export async function startLesson(
     await knowledge.save({ lessons: [lesson] });
     lessonSource.prepare(lesson, k);
     router.go(href.practice(lesson.id));
-    return true;
 }

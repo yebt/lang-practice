@@ -1,12 +1,12 @@
-import { generationKindSchema, type GenerationKind } from '@lp/contracts';
-
 export type Route =
     | { screen: 'home' }
     | { screen: 'vocabulary'; topicId: string | null }
     | { screen: 'entry'; entryId: string | null }
     | { screen: 'practice'; lessonId: string }
     | { screen: 'topics' }
-    | { screen: 'topic'; topicId: string; kind: GenerationKind }
+    | { screen: 'topic'; topicId: string }
+    | { screen: 'prepare'; topicId: string | null }
+    | { screen: 'orders'; orderId: string | null }
     | { screen: 'import' }
     | { screen: 'mistakes' }
     | { screen: 'settings' };
@@ -19,7 +19,10 @@ export const href = {
     entry: (id: string) => `#/vocabulario/${id}`,
     practice: (lessonId: string) => `#/practica/${lessonId}`,
     topics: '#/temas',
-    topic: (id: string, kind: GenerationKind = 'lesson') => `#/temas/${id}?tipo=${kind}`,
+    topic: (id: string) => `#/temas/${encodeURIComponent(id)}`,
+    prepare: (topicId?: string) => `#/preparar${topicId ? `?tema=${topicId}` : ''}`,
+    /** `orderId` is the order to bring into view. */
+    orders: (orderId?: string) => `#/pedidos${orderId ? `?pedido=${orderId}` : ''}`,
     import: '#/importar',
     mistakes: '#/errores',
     settings: '#/ajustes',
@@ -39,9 +42,12 @@ export function parseRoute(hash: string): Route {
         case 'temas': {
             if (!rawId) return { screen: 'topics' };
             if (id === null) return { screen: 'home' };
-            const kind = generationKindSchema.safeParse(query.get('tipo'));
-            return { screen: 'topic', topicId: id, kind: kind.success ? kind.data : 'lesson' };
+            return { screen: 'topic', topicId: id };
         }
+        case 'preparar':
+            return { screen: 'prepare', topicId: query.get('tema') };
+        case 'pedidos':
+            return { screen: 'orders', orderId: query.get('pedido') };
         case 'importar':
             return { screen: 'import' };
         case 'errores':

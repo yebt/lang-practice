@@ -1,10 +1,8 @@
 import {
     DIFFICULTIES,
     type AiAction,
-    type Coverage,
     type Difficulty,
     type GenerationKind,
-    type LevelCoverage,
     type ModelOption,
     type PartOfSpeech,
 } from '@lp/contracts';
@@ -37,15 +35,20 @@ export const DIFFICULTY_NAMES: Record<Difficulty, string> = {
     hard: 'Difícil',
 };
 
-export const KINDS: Record<GenerationKind, { name: string; detail: string }> = {
-    words: { name: 'Palabras', detail: 'Vocabulario del tema para tu lista' },
-    lesson: { name: 'Lección', detail: 'Ejercicios nuevos listos para practicar' },
-    variations: { name: 'Variaciones', detail: 'Lo mismo que ya viste, con otras frases' },
-};
-export const KIND_OPTIONS = Object.entries(KINDS) as [
-    GenerationKind,
-    { name: string; detail: string },
-][];
+/** The kinds as choices of a multi-select, where they read as plurals. */
+export const KIND_CHOICES: { value: GenerationKind; label: string; detail: string }[] = [
+    { value: 'words', label: 'Palabras', detail: 'Vocabulario del tema para tu lista' },
+    { value: 'lesson', label: 'Lecciones', detail: 'Ejercicios nuevos listos para practicar' },
+    {
+        value: 'variations',
+        label: 'Variaciones',
+        detail: 'Lo mismo que ya viste, con otras frases',
+    },
+];
+export const LEVEL_OPTIONS = DIFFICULTIES.map((value) => ({
+    value,
+    label: DIFFICULTY_NAMES[value],
+}));
 
 export const AI_ACTION_NAMES: Record<AiAction, string> = {
     enrich: 'Completar palabras',
@@ -65,39 +68,6 @@ export const plural = (count: number, one: string, many: string): string =>
     `${count} ${count === 1 ? one : many}`;
 
 export const list = new Intl.ListFormat('es', { type: 'conjunction' });
-
-export function levelNote({ ratio, isCovered, isApplicable }: LevelCoverage): string {
-    if (!isApplicable) return 'No aplica';
-    return isCovered ? 'Cubierto' : percent(ratio);
-}
-
-export function coverageMessage({ kind, levels, recommended }: Coverage): string {
-    const applicable = levels.filter((level) => level.isApplicable);
-    if (applicable.length === 0) {
-        return kind === 'words'
-            ? 'El plan de este tema no incluye palabras. Puedes generarlas de todos modos.'
-            : 'El plan de este tema no incluye ejercicios. Puedes generarlos de todos modos.';
-    }
-    const next = recommended
-        ? {
-              easy: '¿Generamos casos fáciles?',
-              medium: '¿Generamos casos de nivel medio?',
-              hard: '¿Generamos casos difíciles?',
-          }[recommended]
-        : 'Puedes generar más si quieres seguir.';
-    const covered = applicable.filter((level) => level.isCovered);
-    if (covered.length === 0) return `Todavía no hay ningún nivel cubierto. ${next}`;
-    if (covered.length === DIFFICULTIES.length) {
-        return `Los tres niveles ya están cubiertos. ${next}`;
-    }
-    const names = list.format(
-        covered.map(({ difficulty }, i) => {
-            const name = DIFFICULTY_NAMES[difficulty];
-            return i === 0 ? name : name.toLowerCase();
-        }),
-    );
-    return `${names} ya ${covered.length === 1 ? 'está cubierto' : 'están cubiertos'}. ${next}`;
-}
 
 /** Time passed as `1:05`: its width barely changes, so it does not push what is beside it. */
 export function clock(ms: number): string {

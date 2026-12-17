@@ -1,14 +1,15 @@
 <script lang="ts">
     import { tick } from 'svelte';
-    import { DIFFICULTIES, type Difficulty, type GenerationKind } from '@lp/contracts';
+    import type { Difficulty, GenerationKind } from '@lp/contracts';
     import FieldError from '../components/FieldError.svelte';
     import Icon from '../components/Icon.svelte';
+    import MultiChoice from '../components/MultiChoice.svelte';
     import { checkImport, type CheckedImport } from '../lib/import/check';
     import { describeCounts, READ_PROBLEMS } from '../lib/import/messages';
     import { planImport, undoImport, type ImportPlan } from '../lib/import/plan';
     import { MAX_IMPORT_CHARS, readImport } from '../lib/import/read';
     import { buildPrompt, emptyTemplate } from '../lib/import/template';
-    import { DIFFICULTY_NAMES, KIND_OPTIONS, plural } from '../lib/labels';
+    import { KIND_CHOICES, LEVEL_OPTIONS, plural } from '../lib/labels';
     import { href } from '../lib/route';
     import { knowledge } from '../lib/state/knowledge.svelte';
     import { notices } from '../lib/state/notice.svelte';
@@ -404,24 +405,12 @@
                     Por ejemplo: en el aeropuerto, verbo to be.
                 </p>
             </div>
-            <fieldset class="choices three">
-                <legend>Niveles <span class="optional">(si no eliges, todos)</span></legend>
-                {#each DIFFICULTIES as level (level)}
-                    <label class="choice">
-                        <input type="checkbox" value={level} bind:group={levels} />
-                        <span>{DIFFICULTY_NAMES[level]}</span>
-                    </label>
-                {/each}
-            </fieldset>
-            <fieldset class="choices">
-                <legend>Qué incluir <span class="optional">(si no eliges, todo)</span></legend>
-                {#each KIND_OPTIONS as [kind, { name }] (kind)}
-                    <label class="choice">
-                        <input type="checkbox" value={kind} bind:group={kinds} />
-                        <span>{kind === 'lesson' ? 'Lecciones' : name}</span>
-                    </label>
-                {/each}
-            </fieldset>
+            <MultiChoice legend="Niveles" options={LEVEL_OPTIONS} bind:value={levels} isRow>
+                {#snippet legendNote()}<span class="optional">(si no eliges, todos)</span>{/snippet}
+            </MultiChoice>
+            <MultiChoice legend="Qué incluir" options={KIND_CHOICES} bind:value={kinds}>
+                {#snippet legendNote()}<span class="optional">(si no eliges, todo)</span>{/snippet}
+            </MultiChoice>
             <div class="field short">
                 <label for="import-amount">Cantidad de cada cosa por nivel</label>
                 <select id="import-amount" bind:value={amount}>
@@ -514,16 +503,6 @@
     }
     .lead {
         font-size: var(--size-l);
-    }
-    legend {
-        margin-bottom: 0.5rem;
-    }
-    .three {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .three .choice {
-        gap: 0.5rem;
-        padding-inline: 0.625rem;
     }
     .short {
         max-width: 16rem;

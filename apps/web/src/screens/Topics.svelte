@@ -1,24 +1,15 @@
 <script lang="ts">
-    import type { GenerationKind } from '@lp/contracts';
-    import { computeCoverage, conceptMastery } from '@lp/engine';
-    import AiButton from '../components/AiButton.svelte';
-    import CoverageStrip from '../components/CoverageStrip.svelte';
-    import FieldError from '../components/FieldError.svelte';
-    import KindChoice from '../components/KindChoice.svelte';
-    import { errorMessage } from '../lib/api';
-    import { percent, plural } from '../lib/labels';
+    import type { ContentOrder } from '@lp/contracts';
+    import { conceptMastery } from '@lp/engine';
+    import TaskMark from '../components/TaskMark.svelte';
+    import { compactPercent, plural } from '../lib/labels';
+    import { isPendingOrder } from '../lib/queue/polling';
+    import type { TaskMark as Mark } from '../lib/queue/view';
     import { href } from '../lib/route';
     import { knowledge } from '../lib/state/knowledge.svelte';
-    import { notices } from '../lib/state/notice.svelte';
-    import { router } from '../lib/state/router.svelte';
-    import { resolveTopic } from '../lib/topic-tasks';
+    import { orders } from '../lib/state/orders.svelte';
 
-    let query = $state('');
-    let kind = $state<GenerationKind>('lesson');
-    let running = $state.raw<AbortController | null>(null);
-    let queryError = $state<string | null>(null);
-    let aiError = $state<string | null>(null);
-    let queryInput = $state<HTMLInputElement>();
+    const ORDERS_SHOWN = 3;
 
     const k = $derived(knowledge.current);
     const topics = $derived.by(() => {
@@ -31,116 +22,163 @@
                 return {
                     topic,
                     wordCount: k.senses.filter((row) => row.topicIds.includes(topic.id)).length,
-                    exerciseCount: k.exercises.filter((row) => row.topicIds.includes(topic.id))
-                        .length,
+                    lessonCount: k.lessons.filter((row) => row.topicId === topic.id).length,
                     mastery: concepts.length > 0 ? known / concepts.length : null,
-                    coverage: concepts.length > 0 ? computeCoverage(topic.id, 'lesson', k) : null,
                 };
             });
     });
 
-    async function prepare(event: SubmitEvent) {
-        event.preventDefault();
-        aiError = null;
-        queryError = query.trim() ? null : 'Escribe el tema que quieres practicar.';
-        if (queryError) {
-            queryInput?.focus();
-            return;
-        }
-        const request = new AbortController();
-        running = request;
-        try {
-            const { topic, match } = await resolveTopic(query.trim(), kind, request.signal);
-            if (match === 'semantic') {
-                notices.show({ message: `Ya tenías un tema muy parecido: «${topic.name}».` });
-            }
-            if (router.current.screen === 'topics') router.go(href.topic(topic.id, kind));
-        } catch (error) {
-            if (!request.signal.aborted) aiError = errorMessage(error);
-        } finally {
-            running = null;
-        }
+    /** Only what is still on its way or ended without being seen. */
+    const shownOrders = $derived.by(() => {
+        const rows: { id: string; name: string; mark: Mark; state: string }[] = [
+            ...orders.local.map((entry) => ({
+                id: entry.id,
+                name: entry.topicName,
+                mark: (entry.error ? 'failed' : 'device') as Mark,
+                state: entry.error ? 'No se pudo enviar' : 'En el dispositivo',
+            })),
+            ...orders.server
+                .filter(
+                    (order) =>
+                        isPendingOrder(order) ||
+                        (order.state !== 'cancelled' && !orders.seen.has(order.id)),
+                )
+                .map((order) => ({
+                    id: order.id,
+                    name: order.topic.name,
+                    mark: markOf(order),
+                    state: stateOf(order),
+                })),
+        ];
+        return { rows: rows.slice(0, ORDERS_SHOWN), total: rows.length };
+    });
+
+    function markOf(order: ContentOrder): Mark {
+        if (order.state === 'running') return 'running';
+        return order.state;
+    }
+    function stateOf(order: ContentOrder): string {
+        const { finished, total } = order.progress;
+        if (order.state === 'running') return `Preparando · ${finished} de ${total}`;
+        if (order.state === 'queued') return 'En cola';
+        return order.state === 'done' ? 'Listo' : 'Algo falló';
     }
 </script>
 
 <div class="page">
-    <div class="title"><h1 tabindex="-1">Temas</h1></div>
+    <div class="title">
+        <h1 tabindex="-1">Temas</h1>
+        {#if topics.length > 0}
+            <a class="button primary" href={href.prepare()}>Preparar contenido</a>
+        {/if}
+    </div>
 
-    <form class="block" novalidate onsubmit={prepare}>
-        <div class="field">
-            <label for="topic-query">¿Qué quieres practicar?</label>
-            <input
-                id="topic-query"
-                type="text"
-                maxlength="200"
-                autocomplete="off"
-                enterkeyhint="go"
-                bind:this={queryInput}
-                bind:value={query}
-                oninput={() => (queryError = null)}
-                aria-invalid={Boolean(queryError)}
-                aria-describedby="topic-help topic-error"
-            />
-            <p class="note" id="topic-help">Por ejemplo: verbo to be, comida, hablar del pasado.</p>
-            <FieldError id="topic-error" message={queryError} />
-        </div>
-        <KindChoice legend="¿Qué preparamos?" bind:value={kind} />
-        <AiButton
-            type="submit"
-            isPrimary
-            label="Preparar tema"
-            busyLabel="Preparando el tema"
-            isBusy={running !== null}
-            error={aiError}
-            oncancel={() => running?.abort()}
-        />
-        <p class="note">
-            ¿Tienes contenido hecho con otra IA? <a href={href.import}>Impórtalo</a>
-        </p>
-    </form>
+    {#if shownOrders.total > 0}
+        <section aria-labelledby="orders-title">
+            <div class="block heading">
+                <h2 id="orders-title">Pedidos</h2>
+                <a href={href.orders()}>Ver todos</a>
+            </div>
+            <ul class="rows">
+                {#each shownOrders.rows as row (row.id)}
+                    <li class="in-margin order">
+                        <TaskMark mark={row.mark} />
+                        <a href={href.orders(row.id)}>
+                            {row.name}
+                            <span class="note">{row.state}</span>
+                        </a>
+                    </li>
+                {/each}
+            </ul>
+        </section>
+    {/if}
 
-    <section>
-        <div class="block"><h2>Tus temas</h2></div>
+    <section aria-labelledby="topics-title">
+        <div class="block"><h2 id="topics-title">Tus temas</h2></div>
         {#if topics.length === 0}
             <div class="block">
-                <p>Aún no tienes ninguno. También puedes crear uno al añadir una palabra.</p>
+                <p>Aún no tienes temas.</p>
+                <a class="button primary large" href={href.prepare()}>Preparar tu primer tema</a>
             </div>
         {:else}
             <ul class="rows">
-                {#each topics as { topic, wordCount, exerciseCount, mastery, coverage } (topic.id)}
-                    <li class="block">
+                {#each topics as { topic, wordCount, lessonCount, mastery } (topic.id)}
+                    <li class="in-margin topic">
+                        <span class="figure">
+                            {#if mastery === null}
+                                <span aria-hidden="true">—</span>
+                            {:else}
+                                <span class="visually-hidden">Dominio</span>
+                                {compactPercent(mastery)}
+                            {/if}
+                        </span>
                         <div>
                             <a class="name" href={href.topic(topic.id)}>{topic.name}</a>
                             <p class="note">
-                                {plural(wordCount, 'significado', 'significados')},
-                                {plural(exerciseCount, 'ejercicio', 'ejercicios')}{mastery === null
-                                    ? ''
-                                    : `, dominio ${percent(mastery)}`}
+                                {plural(wordCount, 'palabra', 'palabras')}, {plural(
+                                    lessonCount,
+                                    'lección',
+                                    'lecciones',
+                                )}{mastery === null ? ', sin plan' : ''}
                             </p>
                         </div>
-                        {#if coverage}<CoverageStrip {coverage} />{/if}
                     </li>
                 {/each}
             </ul>
         {/if}
     </section>
+
+    <div class="block">
+        <p class="note">
+            ¿Tienes contenido hecho con otra IA? <a href={href.import}>Impórtalo</a>
+        </p>
+    </div>
 </div>
 
 <style>
-    form {
-        gap: 1.25rem;
-    }
     section {
         display: grid;
         gap: var(--gap);
     }
-    li {
-        gap: 0.625rem;
-        padding-block: 0.625rem 1rem;
+    .heading {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem 1rem;
+    }
+    .heading a {
+        padding-block: 0.625rem;
+        margin-block: -0.625rem;
+    }
+    .rows {
+        max-width: calc(var(--content) + 62ch + var(--edge));
+    }
+    .order a {
+        display: grid;
+        padding-block: 0.625rem;
+        text-decoration: none;
+        overflow-wrap: anywhere;
+    }
+    .order a .note {
+        text-decoration: none;
+    }
+    .order :global(.mark) {
+        padding-top: 0.75rem;
+    }
+    .topic {
+        padding-block: 0.25rem 0.625rem;
+    }
+    .figure {
+        padding-top: 0.75rem;
+        color: var(--text-soft);
+        font-size: var(--size-s);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
     }
     .name {
         display: inline-block;
-        padding-block: 0.625rem;
+        padding-block: 0.625rem 0.125rem;
         font-size: var(--size-l);
         font-weight: 600;
         line-height: 1.3;

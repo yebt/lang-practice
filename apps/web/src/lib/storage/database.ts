@@ -1,5 +1,6 @@
 import Dexie, { type Table, type Transaction } from 'dexie';
 import { TABLES, type Changes, type TableName } from '@lp/contracts';
+import type { OutboxEntry } from '../queue/outbox';
 import type { RowKey, RowStore, RowTransaction, SyncMeta, SyncRow } from './row-store';
 
 interface MetaRow {
@@ -11,6 +12,8 @@ class Database extends Dexie {
     /** Keys of rows the server has not confirmed yet. */
     readonly dirty!: Table<RowKey, [TableName, string]>;
     readonly meta!: Table<MetaRow, string>;
+    /** Content orders made without a connection; outside sync, sent once it returns. */
+    readonly outbox!: Table<OutboxEntry, string>;
 
     constructor() {
         super('language-practice');
@@ -20,6 +23,7 @@ class Database extends Dexie {
             dirty: '[table+id], table',
             meta: 'key',
         });
+        this.version(2).stores({ outbox: 'id' });
     }
 
     rows<T extends TableName>(table: T): Table<Changes[T][number], string> {
@@ -47,8 +51,10 @@ function bind(transaction: Transaction): RowTransaction {
     };
 }
 
+const syncedTables = () => db.tables.filter((table) => table.name !== 'outbox');
+
 export const dexieStore: RowStore = {
     transaction: (work) =>
         // It must be an async function: that is how Dexie knows to wait for native promises.
-        db.transaction('rw', db.tables, async (transaction) => await work(bind(transaction))),
+        db.transaction('rw', syncedTables(), async (transaction) => await work(bind(transaction))),
 };

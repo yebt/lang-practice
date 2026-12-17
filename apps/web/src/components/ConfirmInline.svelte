@@ -3,12 +3,14 @@
 
     interface Props {
         confirmLabel: string;
+        /** The choice that changes nothing. */
+        keepLabel?: string;
         onconfirm: () => void;
         oncancel: () => void;
         /** What will happen. */
         children: Snippet;
     }
-    let { confirmLabel, onconfirm, oncancel, children }: Props = $props();
+    let { confirmLabel, keepLabel = 'Cancelar', onconfirm, oncancel, children }: Props = $props();
     const uid = $props.id();
 
     function closeOnEscape(event: KeyboardEvent) {
@@ -23,7 +25,7 @@
         <button class="button danger" type="button" onclick={onconfirm}>{confirmLabel}</button>
         <!-- Focus starts on the choice that changes nothing. -->
         <button class="button" type="button" onclick={oncancel} {@attach (node) => node.focus()}>
-            Cancelar
+            {keepLabel}
         </button>
     </div>
 </div>

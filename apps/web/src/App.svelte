@@ -6,13 +6,16 @@
     import { href, type Route } from './lib/route';
     import { knowledge } from './lib/state/knowledge.svelte';
     import { notices } from './lib/state/notice.svelte';
+    import { orders } from './lib/state/orders.svelte';
     import { router } from './lib/state/router.svelte';
     import { vocabularyView } from './lib/state/vocabulary-view.svelte';
     import EntryEditor from './screens/EntryEditor.svelte';
     import Home from './screens/Home.svelte';
     import Import from './screens/Import.svelte';
     import Mistakes from './screens/Mistakes.svelte';
+    import Orders from './screens/Orders.svelte';
     import Practice from './screens/Practice.svelte';
+    import Prepare from './screens/Prepare.svelte';
     import Settings from './screens/Settings.svelte';
     import TopicDetail from './screens/TopicDetail.svelte';
     import Topics from './screens/Topics.svelte';
@@ -26,6 +29,8 @@
         practice: 'Práctica',
         topics: 'Temas',
         topic: 'Tema',
+        prepare: 'Preparar contenido',
+        orders: 'Pedidos',
         import: 'Importar',
         mistakes: 'Errores',
         settings: 'Ajustes',
@@ -38,7 +43,12 @@
             icon: 'book',
             screens: ['vocabulary', 'entry'],
         },
-        { to: href.topics, label: 'Temas', icon: 'topics', screens: ['topics', 'topic', 'import'] },
+        {
+            to: href.topics,
+            label: 'Temas',
+            icon: 'topics',
+            screens: ['topics', 'topic', 'prepare', 'orders', 'import'],
+        },
         { to: href.mistakes, label: 'Errores', icon: 'mistakes', screens: ['mistakes'] },
     ];
 
@@ -90,8 +100,18 @@
                     href={item.to}
                     aria-current={item.screens.includes(route.screen) ? 'page' : undefined}
                 >
-                    <Icon name={item.icon} size={22} />
+                    <span class="nav-icon">
+                        <Icon name={item.icon} size={22} />
+                        {#if item.to === href.topics && orders.attention > 0}
+                            <span class="badge" aria-hidden="true">{orders.attention}</span>
+                        {/if}
+                    </span>
                     <span class="nav-label">{item.label}</span>
+                    {#if item.to === href.topics && orders.attention > 0}
+                        <span class="visually-hidden">
+                            , {orders.attention === 1 ? '1 pedido' : `${orders.attention} pedidos`}
+                        </span>
+                    {/if}
                 </a>
             {/each}
             <!-- Phones reach it from the header, so the bottom bar keeps four items. -->
@@ -128,9 +148,11 @@
             {:else if route.screen === 'topics'}
                 <Topics />
             {:else if route.screen === 'topic'}
-                {#key route.topicId}
-                    <TopicDetail topicId={route.topicId} kind={route.kind} />
-                {/key}
+                {#key route.topicId}<TopicDetail topicId={route.topicId} />{/key}
+            {:else if route.screen === 'prepare'}
+                {#key route.topicId}<Prepare topicId={route.topicId} />{/key}
+            {:else if route.screen === 'orders'}
+                <Orders focusId={route.orderId} />
             {:else if route.screen === 'import'}
                 <Import />
             {:else if route.screen === 'settings'}
@@ -236,6 +258,25 @@
     }
     .nav-settings {
         display: none;
+    }
+    .nav-icon {
+        position: relative;
+        display: grid;
+    }
+    .badge {
+        position: absolute;
+        inset: -0.375rem auto auto calc(100% - 0.5rem);
+        min-width: 1.125rem;
+        height: 1.125rem;
+        padding-inline: 0.25rem;
+        border-radius: 0.5625rem;
+        background: var(--ink);
+        color: var(--on-ink);
+        font-size: 0.6875rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.125rem;
+        text-align: center;
     }
     .nav-label {
         padding-inline: 0.3em;

@@ -1,4 +1,7 @@
 import {
+    aiTimingsResponseSchema,
+    contentOrderSchema,
+    contentOrdersResponseSchema,
     enrichResponseSchema,
     errorResponseSchema,
     explainResponseSchema,
@@ -8,6 +11,7 @@ import {
     settingsSchema,
     statusSchema,
     syncResponseSchema,
+    type ContentOrderRequest,
     type EnrichRequest,
     type ErrorCode,
     type ExplainRequest,
@@ -105,6 +109,22 @@ export const api = {
             undefined,
             { signal },
         ),
+    queue: {
+        create: (request: ContentOrderRequest) =>
+            call('/queue/orders', contentOrderSchema, request),
+        orders: () => call('/queue/orders', contentOrdersResponseSchema),
+        retry: (orderId: string) =>
+            call(`/queue/orders/${encodeURIComponent(orderId)}/retry`, contentOrderSchema, {}),
+        retryTask: (orderId: string, taskId: string) =>
+            call(
+                `/queue/orders/${encodeURIComponent(orderId)}/tasks/${encodeURIComponent(taskId)}/retry`,
+                contentOrderSchema,
+                {},
+            ),
+        cancel: (orderId: string) =>
+            call(`/queue/orders/${encodeURIComponent(orderId)}/cancel`, contentOrderSchema, {}),
+        timings: () => call('/queue/timings', aiTimingsResponseSchema),
+    },
 };
 
 export const errorMessage = (error: unknown): string =>

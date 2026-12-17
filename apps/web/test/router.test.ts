@@ -10,12 +10,13 @@ test('reads screen, id and query from the hash', () => {
     expect(parseRoute('#/vocabulario/e1')).toEqual({ screen: 'entry', entryId: 'e1' });
     expect(parseRoute('#/practica/l1')).toEqual({ screen: 'practice', lessonId: 'l1' });
     expect(parseRoute('#/temas')).toEqual({ screen: 'topics' });
-    expect(parseRoute('#/temas/t1?tipo=words')).toEqual({
-        screen: 'topic',
-        topicId: 't1',
-        kind: 'words',
-    });
-    expect(parseRoute('#/temas/t1?tipo=nope')).toMatchObject({ kind: 'lesson' });
+    expect(parseRoute('#/temas/t1')).toEqual({ screen: 'topic', topicId: 't1' });
+    // Old addresses carried the kind to generate; they still open the topic.
+    expect(parseRoute('#/temas/t1?tipo=words')).toEqual({ screen: 'topic', topicId: 't1' });
+    expect(parseRoute('#/preparar')).toEqual({ screen: 'prepare', topicId: null });
+    expect(parseRoute('#/preparar?tema=t1')).toEqual({ screen: 'prepare', topicId: 't1' });
+    expect(parseRoute('#/pedidos')).toEqual({ screen: 'orders', orderId: null });
+    expect(parseRoute('#/pedidos?pedido=o1')).toEqual({ screen: 'orders', orderId: 'o1' });
     expect(parseRoute('#/importar')).toEqual({ screen: 'import' });
     expect(parseRoute('#/errores')).toEqual({ screen: 'mistakes' });
     expect(parseRoute('#/ajustes')).toEqual({ screen: 'settings' });

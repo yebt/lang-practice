@@ -9,6 +9,7 @@
     import { href } from '../lib/route';
     import { knowledge } from '../lib/state/knowledge.svelte';
     import { notices } from '../lib/state/notice.svelte';
+    import { orders } from '../lib/state/orders.svelte';
 
     const k = $derived(knowledge.current);
     const summary = $derived(summarize(k, Date.now()));
@@ -28,6 +29,11 @@
                 return [{ lesson, answered: lessonResult(lesson.items, reviews).answered }];
             })
             .slice(0, UNFINISHED_SHOWN),
+    );
+
+    /** The latest order that ended with content and was not seen yet. */
+    const ready = $derived(
+        orders.server.find((order) => order.state === 'done' && !orders.seen.has(order.id)),
     );
 
     let topicId = $state('');
@@ -99,6 +105,12 @@
                 Practicar
             </button>
             {#if problem?.mode === 'smart'}<FieldError message={problem.message} />{/if}
+            {#if ready}
+                <p class="ready">
+                    Tu contenido de <em>{ready.topic.name}</em> está listo ·
+                    <button class="button plain" onclick={() => orders.open(ready)}>Ver</button>
+                </p>
+            {/if}
             {#if unfinished.length > 0}
                 <div class="resume">
                     <h2 class="note">Dejaste a medias</h2>
@@ -214,6 +226,10 @@
     .resume li {
         display: grid;
         gap: 0.375rem;
+    }
+    .ready .button {
+        min-height: 2.5rem;
+        margin-inline: -0.25rem 0;
     }
     .inline {
         display: flex;

@@ -29,8 +29,14 @@ La clave se guarda solo en el servidor, sin cifrar, en un archivo que solo tu us
 | Añadir palabras, practicar, ver errores | Sí | Sí |
 | Importar palabras y lecciones hechas con otra IA | Sí | Sí |
 | Completar significados de una palabra | No | Sí |
-| Generar palabras, lecciones y variaciones por tema | No | Sí |
+| Pedir palabras, lecciones y variaciones por tema | Se guarda el pedido y se envía al volver | Sí |
 | Explicar por qué fallaste | Solo las ya guardadas | Sí |
+
+## Preparar contenido
+
+En **Temas**, pulsa **Preparar contenido**: elige o escribe el tema, qué preparar (palabras, lecciones, variaciones) y los niveles, y envía el pedido. El servidor lo prepara aunque cierres la app, y la app te avisa antes de cuánto suele tardar con tu modelo.
+
+En **Pedidos** ves cada tarea, cuánto lleva y por qué falló, con **Reintentar**. Sin conexión, el pedido se queda en el dispositivo y se envía una sola vez cuando vuelve. Cuando está listo, un aviso con **Ver** te lleva al contenido.
 
 ## Importar contenido de otra IA
 
